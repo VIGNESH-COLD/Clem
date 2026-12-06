@@ -54,6 +54,8 @@ class Security(Settings):
     emergency_hotkey: str
     website_allowlist: list[str]
     log_retention_days: int = Field(gt=0)
+    denied_path_components: list[str] = Field(default_factory=list)
+    denied_file_patterns: list[str] = Field(default_factory=list)
 
 
 class Paths(Settings):

@@ -1,8 +1,9 @@
 from assistant.tools.registry import ToolRegistry
+from assistant.security.audit import AuditLog
 
 
-def test_schema_validation_and_policy():
-    registry = ToolRegistry()
+def test_schema_validation_and_policy(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit.jsonl"))
 
     @registry.tool(risk="safe")
     def repeat(text: str, count: int = 1) -> str:

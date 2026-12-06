@@ -1,5 +1,6 @@
 from assistant.core.agent import Agent
 from assistant.tools.registry import ToolRegistry
+from assistant.security.audit import AuditLog
 
 
 class FakeLLM:
@@ -16,8 +17,8 @@ def call(name, args=None):
     return {"content": "", "tool_calls": [{"function": {"name": name, "arguments": args or {}}}]}
 
 
-def test_loop_recovers_from_exception():
-    registry = ToolRegistry()
+def test_loop_recovers_from_exception(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit.jsonl"))
 
     @registry.tool()
     def fail() -> str:
@@ -35,16 +36,17 @@ def test_loop_recovers_from_exception():
     assert llm.requests[2][-1]["content"] == "hello"
 
 
-def test_loop_limit():
+def test_loop_limit(tmp_path):
     llm = FakeLLM([call("missing")] * 6)
-    assert "limit" in Agent(llm, ToolRegistry()).reply("test")
+    assert "limit" in Agent(llm, ToolRegistry(audit=AuditLog(tmp_path / "audit.jsonl"))).reply("test")
     assert len(llm.requests) == 6
 
 
-def test_time_tool():
+def test_time_tool(tmp_path, monkeypatch):
     from datetime import datetime
     from assistant.tools import examples
     from assistant.tools.registry import registry
+    monkeypatch.setattr(registry, "_audit", AuditLog(tmp_path / "audit.jsonl"))
 
     llm = FakeLLM([call("get_time"), {"content": "Time retrieved."}])
     assert Agent(llm, registry).reply("What time is it?") == "Time retrieved."
