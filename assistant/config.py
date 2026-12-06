@@ -20,20 +20,26 @@ class LLM(Settings):
     temperature: float = Field(ge=0, le=2)
     keep_alive: str
     max_tool_iterations: int = Field(default=6, ge=1, le=6)
+    warm_on_voice_start: bool = True
 
 
 class STT(Settings):
     model: str
-    language: str
+    language: Literal["auto", "en", "ta"]
     device: Literal["cpu"]
     compute_type: Literal["int8"]
     beam_size: int = Field(ge=1)
+    cpu_threads: int = Field(default=4, ge=1, le=12)
+    min_transcript_chars: int = Field(default=3, ge=1)
 
 
 class TTS(Settings):
     voice: str
+    tamil_voice: str | None = None
+    tamil_speaker_id: int = Field(default=0, ge=0)
     speed: float = Field(gt=0)
     output_device: str | int | None
+    playback_block_frames: int = Field(default=1024, ge=128, le=4096)
 
 
 class Audio(Settings):
@@ -42,6 +48,10 @@ class Audio(Settings):
     max_recording_seconds: int = Field(gt=0, le=30)
     input_device: str | int | None
     push_to_talk: str
+    vad_threshold: float = Field(default=0.5, gt=0, lt=1)
+    start_timeout_seconds: float = Field(default=5, gt=0, le=30)
+    preroll_ms: int = Field(default=300, ge=0, le=1000)
+    continuous_conversation: bool = True
 
 
 class Wakeword(Settings):
@@ -76,6 +86,14 @@ class Debug(Settings):
     save_audio: bool
 
 
+class FileTools(Settings):
+    max_results: int = Field(default=20, ge=1, le=20)
+    search_timeout_seconds: float = Field(default=5, gt=0, le=5)
+    max_read_chars: int = Field(default=6000, ge=1, le=6000)
+    text_extensions: list[str] = Field(default_factory=lambda: [".txt", ".md", ".py", ".json", ".csv"])
+    open_extensions: list[str] = Field(default_factory=lambda: [".txt", ".pdf", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg", ".csv", ".mp3", ".mp4"])
+
+
 class Config(Settings):
     assistant_name: str
     llm: LLM
@@ -87,7 +105,10 @@ class Config(Settings):
     paths: Paths
     rag: RAG
     apps: dict[str, str]
+    app_candidates: dict[str, list[str]] = Field(default_factory=dict)
+    app_aliases: dict[str, str] = Field(default_factory=dict)
     debug: Debug
+    file_tools: FileTools = Field(default_factory=FileTools)
 
 
 def load_config(path: Path = PROJECT_ROOT / "config.yaml") -> Config:

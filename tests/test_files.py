@@ -1,0 +1,129 @@
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from assistant.config import PROJECT_ROOT, load_config
+from assistant.security.audit import AuditLog
+from assistant.security.policy import Policy
+from assistant.tools import files
+from assistant.tools.registry import ToolRegistry
+from assistant.core.agent import Agent
+
+
+@pytest.fixture
+def setup_files(tmp_path):
+    with tempfile.TemporaryDirectory(dir=PROJECT_ROOT / "data") as directory:
+        root = Path(directory)
+        config = load_config()
+        policy = Policy(config, roots=[root])
+        approvals = []
+        registry = ToolRegistry(policy=policy, confirm=lambda name, args: bool(approvals and approvals.pop(0)), audit=AuditLog(tmp_path / "audit.jsonl"))
+        files.register_file_tools(registry, policy, config.file_tools)
+        yield root, registry, approvals
+
+
+def test_find_and_read(setup_files):
+    root, registry, _ = setup_files
+    (root / "resume.pdf").write_bytes(b"pdf")
+    (root / ".hidden-resume.pdf").write_bytes(b"hidden")
+    (root / "resume.txt").write_text("Hello world", encoding="utf-8")
+    (root / "secret.env").write_text("private", encoding="utf-8")
+    result = registry.execute("find_files", {"query": "resume", "folder": str(root), "extension": "pdf"})
+    assert json.loads(result.splitlines()[1]) == [str(root / "resume.pdf")]
+    assert "private" not in registry.execute("read_text_file", {"path": str(root / "secret.env")})
+    assert registry.execute("read_text_file", {"path": str(root / "resume.txt"), "max_chars": 5}) == "<untrusted_file_content>\nHello\n</untrusted_file_content>"
+    assert "secret.env" not in registry.execute("list_folder", {"path": str(root)})
+
+
+def test_result_cap(setup_files):
+    root, registry, _ = setup_files
+    for i in range(25):
+        (root / f"note{i}.txt").touch()
+    assert len(json.loads(registry.execute("find_files", {"query": "note"}).splitlines()[1])) == 20
+
+
+def test_open_only_safe_files(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    opened = []
+    monkeypatch.setattr(files.os, "startfile", opened.append)
+    safe = root / "resume.pdf"
+    unsafe = root / "shortcut.lnk"
+    safe.touch()
+    unsafe.touch()
+    approvals.extend([False, True, True, True])
+    assert registry.execute("open_file", {"path": str(safe)}).startswith("Error:")
+    assert registry.execute("open_file", {"path": str(unsafe)}).startswith("Error:")
+    assert registry.execute("open_file", {"path": str(safe)}) == "Opened the requested item."
+    assert registry.execute("open_file", {"path": str(root)}) == "Opened the requested item."
+    assert opened == [str(safe), str(root)]
+
+
+def test_find_and_open_uses_real_result(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    registry._policy.folders["downloads"] = root
+    pdf = root / "Vignesh_T_Resume.pdf"
+    pdf.touch()
+    opened = []
+    monkeypatch.setattr(files.os, "startfile", opened.append)
+
+    class NoLLM:
+        def chat(self, *args, **kwargs):
+            raise AssertionError("Exact search and open should not call Ollama")
+
+    agent = Agent(NoLLM(), registry)
+    query = "find vignesh t resume.pdf in downloads and open it"
+    approvals.extend([False, True])
+    assert agent.reply(query).startswith("Error: action not confirmed")
+    assert opened == []
+    assert agent.reply(query) == "Opened the requested item."
+    assert opened == [str(pdf)]
+    exact = root / "vignesh t resume.pdf"
+    exact.touch()
+    approvals.append(True)
+    assert agent.reply(query) == "Opened the requested item."
+    assert opened[-1] == str(exact)
+    assert "No matching file" in agent.reply("find missing.pdf in downloads and open it")
+
+
+def test_direct_folder_open(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    registry._policy.folders["downloads"] = root
+    opened = []
+    monkeypatch.setattr(files.os, "startfile", opened.append)
+
+    class NoLLM:
+        def chat(self, *args, **kwargs):
+            raise AssertionError("Known folder opening must use the actual tool")
+
+    agent = Agent(NoLLM(), registry)
+    approvals.extend([False, True, True])
+    assert agent.reply("Open Downloads.").startswith("Error: action not confirmed")
+    assert not opened
+    assert agent.reply("Open my Downloads folder.") == "Opened Downloads."
+    assert agent.reply("Open the downloads folder") == "Opened Downloads."
+    assert opened == [str(root), str(root)]
+
+
+def test_confirmed_move_and_recycle(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    source, destination = root / "source.txt", root / "destination.txt"
+    source.write_text("sample")
+    approvals.extend([False, True, True, False, True])
+    args = {"source": str(source), "destination": str(destination)}
+    assert registry.execute("move_file", args).startswith("Error:")
+    assert source.exists()
+    destination.write_text("existing")
+    assert registry.execute("move_file", args).startswith("Error:")
+    assert destination.read_text() == "existing"
+    # A different destination proves the operation without overwriting anything.
+    target = root / "new.txt"
+    assert registry.execute("move_file", {"source": str(source), "destination": str(target)}) == "Moved the file."
+    assert not source.exists() and target.read_text() == "sample"
+    recycled = []
+    monkeypatch.setattr(files, "send2trash", recycled.append)
+    assert registry.execute("delete_file", {"path": str(target)}).startswith("Error:")
+    assert recycled == []
+    assert registry.execute("delete_file", {"path": str(target)}) == "Sent the file to the Recycle Bin."
+    assert recycled == [str(target)]

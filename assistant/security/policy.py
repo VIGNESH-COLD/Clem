@@ -28,17 +28,32 @@ def known_folder(name: str) -> Path:
 
 class Policy:
     def __init__(self, config: Config, *, roots: list[Path] | None = None):
-        self.roots = tuple(p.resolve() for p in (roots if roots is not None else [PROJECT_ROOT, *(known_folder(n) for n in config.paths.known_folders)]))
-        self.apps = {name.casefold(): value for name, value in config.apps.items()}
+        self.folders = {n.casefold(): known_folder(n) for n in config.paths.known_folders} if roots is None else {}
+        self.roots = tuple(p.resolve() for p in (roots if roots is not None else [PROJECT_ROOT, *self.folders.values()]))
+        self.apps = {name.casefold().strip(): value for name, value in config.apps.items()}
+        for name, candidates in config.app_candidates.items():
+            key = name.casefold().strip()
+            if key in self.apps:
+                continue
+            for candidate in candidates:
+                path = Path(os.path.expandvars(candidate))
+                if path.is_absolute() and path.suffix.casefold() == ".exe" and path.is_file():
+                    self.apps[key] = str(path)
+                    break
+        self.app_aliases = {alias.casefold().strip(): target.casefold().strip() for alias, target in config.app_aliases.items() if target.casefold().strip() in self.apps}
         self.denied_components = {p.casefold() for p in config.security.denied_path_components}
         self.denied_patterns = tuple(p.casefold() for p in config.security.denied_file_patterns)
 
     def resolve_app(self, name: str) -> str:
         """Resolve an exact configured friendly name; never accept an executable from the model."""
         try:
-            return self.apps[name.casefold().strip()]
+            return self.apps[self.canonical_app_name(name)]
         except KeyError:
             raise PolicyError("App is not allowlisted.") from None
+
+    def canonical_app_name(self, name: str) -> str:
+        key = name.casefold().strip()
+        return self.app_aliases.get(key, key)
 
     def _check_components(self, path: Path) -> None:
         for part in path.parts:
@@ -49,6 +64,9 @@ class Policy:
     def resolve_path(self, value: str | Path) -> Path:
         """Reject traversal, remote paths, alternate streams and resolved escapes."""
         raw = str(value)
+        alias = raw.casefold().strip()
+        if alias in self.folders:
+            raw = str(self.folders[alias])
         if not raw or raw.startswith(("\\\\", "//")):
             raise PolicyError("Remote or device paths are not permitted.")
         path = Path(raw)

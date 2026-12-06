@@ -1,33 +1,43 @@
 assistant_name: Clem
 llm:
-  model: qwen2.5:7b
+  model: qwen2.5:3b
   host: http://127.0.0.1:11434
   num_ctx: 4096
   temperature: 0.3
-  keep_alive: 5m
+  keep_alive: 30m
+  warm_on_voice_start: true
   max_tool_iterations: 6
 stt:
   model: small
-  language: en
+  language: auto
   device: cpu
   compute_type: int8
   beam_size: 1
+  cpu_threads: 4
+  min_transcript_chars: 3
 tts:
   voice: en_US-lessac-medium
+  tamil_voice: ta_IN-google-medium
+  tamil_speaker_id: 0
   speed: 1.0
   output_device: null
+  playback_block_frames: 1024
 audio:
   sample_rate: 16000
   silence_ms: 700
   max_recording_seconds: 30
   input_device: null
-  push_to_talk: ctrl+alt+space
+  push_to_talk: f8
+  vad_threshold: 0.5
+  start_timeout_seconds: 5
+  preroll_ms: 300
+  continuous_conversation: true
 wakeword:
   enabled: false
   threshold: 0.5
 security:
   confirmation_timeout_seconds: 10
-  emergency_hotkey: ctrl+alt+esc
+  emergency_hotkey: esc
   website_allowlist: []
   log_retention_days: 30
   denied_path_components: [Windows, Program Files, Program Files (x86), ProgramData, AppData, .ssh, .git, .venv, .aws, .codex, .agents, Browser, 'User Data', Profiles]
@@ -46,5 +56,58 @@ apps:
   notepad: notepad.exe
   calculator: 'shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'
   explorer: explorer.exe
+app_candidates:
+  bluestacks:
+    - '%ProgramFiles%\BlueStacks_nxt\HD-Player.exe'
+  bluestacks x:
+    - '%ProgramFiles(x86)%\BlueStacks X\BlueStacks X.exe'
+  chrome:
+    - '%ProgramFiles%\Google\Chrome\Application\chrome.exe'
+    - '%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe'
+    - '%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe'
+  edge:
+    - '%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe'
+    - '%ProgramFiles%\Microsoft\Edge\Application\msedge.exe'
+  vs code:
+    - '%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe'
+    - '%USERPROFILE%\AppData\Local\Programs\Microsoft VS Code\Code.exe'
+    - '%ProgramFiles%\Microsoft VS Code\Code.exe'
+  word:
+    - '%ProgramFiles%\Microsoft Office\root\Office16\WINWORD.EXE'
+    - '%ProgramFiles(x86)%\Microsoft Office\root\Office16\WINWORD.EXE'
+  excel:
+    - '%ProgramFiles%\Microsoft Office\root\Office16\EXCEL.EXE'
+    - '%ProgramFiles(x86)%\Microsoft Office\root\Office16\EXCEL.EXE'
+  powerpoint:
+    - '%ProgramFiles%\Microsoft Office\root\Office16\POWERPNT.EXE'
+    - '%ProgramFiles(x86)%\Microsoft Office\root\Office16\POWERPNT.EXE'
+  vlc:
+    - '%ProgramFiles%\VideoLAN\VLC\vlc.exe'
+    - '%ProgramFiles(x86)%\VideoLAN\VLC\vlc.exe'
+  kodi:
+    - '%ProgramFiles%\Kodi\kodi.exe'
+  mysql workbench:
+    - '%ProgramFiles%\MySQL\MySQL Workbench 8.0\MySQLWorkbench.exe'
+  winrar:
+    - '%ProgramFiles%\WinRAR\WinRAR.exe'
+  spotify:
+    - '%APPDATA%\Spotify\Spotify.exe'
+app_aliases:
+  bluestacks 5: bluestacks
+  google chrome: chrome
+  microsoft edge: edge
+  visual studio code: vs code
+  vscode: vs code
+  microsoft word: word
+  microsoft excel: excel
+  microsoft powerpoint: powerpoint
+  vlc media player: vlc
+  file explorer: explorer
 debug:
   save_audio: false
+file_tools:
+  max_results: 20
+  search_timeout_seconds: 5
+  max_read_chars: 6000
+  text_extensions: [.txt, .md, .py, .json, .csv, .yaml, .yml]
+  open_extensions: [.txt, .pdf, .docx, .xlsx, .pptx, .png, .jpg, .jpeg, .csv, .mp3, .mp4]

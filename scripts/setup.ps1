@@ -19,7 +19,9 @@ $python = Join-Path $root '.venv\Scripts\python.exe'
 Assert-Exit 'CPU PyTorch installation'
 & $python -m pip install -r requirements.txt
 Assert-Exit 'Dependencies installation'
-ollama pull qwen2.5:7b
+$llmModel = & $python -c 'from assistant.config import load_config; print(load_config().llm.model)'
+Assert-Exit 'Configured reasoning model lookup'
+ollama pull $llmModel
 Assert-Exit 'Reasoning model download'
 ollama pull nomic-embed-text
 Assert-Exit 'Embedding model download'
@@ -35,6 +37,10 @@ foreach ($name in @('en_US-lessac-medium.onnx','en_US-lessac-medium.onnx.json'))
 }
 & $python -c 'import assistant.config; print("Configuration import OK")'
 Assert-Exit 'Configuration import'
+& $python -c 'from assistant.config import load_config; from faster_whisper import WhisperModel; c=load_config(); WhisperModel(c.stt.model, device="cpu", compute_type="int8", cpu_threads=c.stt.cpu_threads); print("Speech recognition model ready")'
+Assert-Exit 'Speech recognition model setup'
+& $python -c 'from assistant.config import load_config; from assistant.security.policy import Policy; print("Available apps:", ", ".join(sorted(Policy(load_config()).apps)))'
+Assert-Exit 'Supported application detection'
 & $python -m pytest -q
 Assert-Exit 'Tests'
 ollama list

@@ -11,7 +11,7 @@ def test_default_config():
     config = load_config()
     assert config.assistant_name == "Clem"
     assert config.llm.num_ctx == 4096
-    assert config.stt.language == "en"
+    assert config.stt.language == "auto"
     assert config.security.log_retention_days == 30
     assert config.paths.logs == PROJECT_ROOT / "data" / "logs"
 

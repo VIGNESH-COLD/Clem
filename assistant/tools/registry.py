@@ -52,6 +52,14 @@ class ToolRegistry:
             "parameters": model.model_json_schema(),
         }} for name, (fn, risk, model, _, _) in self._tools.items() if risk == "safe" or (risk == "confirm" and self._confirm is not None and self._policy is not None)]
 
+    def match_direct_app(self, text: str) -> str | None:
+        """Match only exact, explicit open requests for configured apps."""
+        command = text.strip().casefold().rstrip(".")
+        if not command.startswith("open ") or self._policy is None or "open_app" not in self._tools:
+            return None
+        name = self._policy.canonical_app_name(command[5:])
+        return name if name in self._policy.apps else None
+
     def execute(self, name: str, args: dict) -> str:
         """Validate, authorize, confirm and audit every registry call."""
         status = "error"
