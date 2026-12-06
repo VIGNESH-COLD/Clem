@@ -1,0 +1,45 @@
+assistant_name: Clem
+llm:
+  model: qwen2.5:7b
+  host: http://127.0.0.1:11434
+  num_ctx: 4096
+  temperature: 0.3
+  keep_alive: 5m
+  max_tool_iterations: 6
+stt:
+  model: small
+  language: en
+  device: cpu
+  compute_type: int8
+  beam_size: 1
+tts:
+  voice: en_US-lessac-medium
+  speed: 1.0
+  output_device: null
+audio:
+  sample_rate: 16000
+  silence_ms: 700
+  max_recording_seconds: 30
+  input_device: null
+  push_to_talk: ctrl+alt+space
+wakeword:
+  enabled: false
+  threshold: 0.5
+security:
+  confirmation_timeout_seconds: 10
+  emergency_hotkey: ctrl+alt+esc
+  website_allowlist: []
+  log_retention_days: 30
+paths:
+  data: data
+  models: models
+  logs: data/logs
+  known_folders: [Documents, Downloads, Desktop]
+rag:
+  embedding_model: nomic-embed-text
+  chunk_tokens: 500
+  overlap_tokens: 50
+  top_k: 4
+apps: {}
+debug:
+  save_audio: false

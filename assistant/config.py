@@ -1,0 +1,102 @@
+"""Validated configuration for Clem."""
+
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LLM(Settings):
+    model: str
+    host: Literal["http://127.0.0.1:11434"]
+    num_ctx: int = Field(ge=1024, le=8192)
+    temperature: float = Field(ge=0, le=2)
+    keep_alive: str
+    max_tool_iterations: int = Field(default=6, ge=1, le=6)
+
+
+class STT(Settings):
+    model: str
+    language: str
+    device: Literal["cpu"]
+    compute_type: Literal["int8"]
+    beam_size: int = Field(ge=1)
+
+
+class TTS(Settings):
+    voice: str
+    speed: float = Field(gt=0)
+    output_device: str | int | None
+
+
+class Audio(Settings):
+    sample_rate: Literal[16000]
+    silence_ms: int = Field(gt=0)
+    max_recording_seconds: int = Field(gt=0, le=30)
+    input_device: str | int | None
+    push_to_talk: str
+
+
+class Wakeword(Settings):
+    enabled: bool
+    threshold: float = Field(ge=0, le=1)
+
+
+class Security(Settings):
+    confirmation_timeout_seconds: int = Field(gt=0)
+    emergency_hotkey: str
+    website_allowlist: list[str]
+    log_retention_days: int = Field(gt=0)
+
+
+class Paths(Settings):
+    data: Path
+    models: Path
+    logs: Path
+    known_folders: list[Literal["Documents", "Downloads", "Desktop"]]
+
+
+class RAG(Settings):
+    embedding_model: str
+    chunk_tokens: int = Field(gt=0)
+    overlap_tokens: int = Field(ge=0)
+    top_k: int = Field(gt=0)
+
+
+class Debug(Settings):
+    save_audio: bool
+
+
+class Config(Settings):
+    assistant_name: str
+    llm: LLM
+    stt: STT
+    tts: TTS
+    audio: Audio
+    wakeword: Wakeword
+    security: Security
+    paths: Paths
+    rag: RAG
+    apps: dict[str, str]
+    debug: Debug
+
+
+def load_config(path: Path = PROJECT_ROOT / "config.yaml") -> Config:
+    """Read YAML safely and validate all settings."""
+    with path.open(encoding="utf-8") as stream:
+        config = Config.model_validate(yaml.safe_load(stream))
+    if config.rag.overlap_tokens >= config.rag.chunk_tokens:
+        raise ValueError("RAG overlap must be smaller than the chunk size")
+    for key in ("data", "models", "logs"):
+        target = (PROJECT_ROOT / getattr(config.paths, key)).resolve()
+        if not target.is_relative_to(PROJECT_ROOT) or target == PROJECT_ROOT:
+            raise ValueError(f"paths.{key} must be inside the project")
+        setattr(config.paths, key, target)
+    return config
