@@ -5,6 +5,7 @@ import os
 import stat
 import time
 import re
+import shutil
 from pathlib import Path
 
 from send2trash import send2trash
@@ -12,6 +13,10 @@ from send2trash import send2trash
 from assistant.config import FileTools
 from assistant.security.policy import Policy, PolicyError
 from assistant.tools.registry import ToolRegistry
+
+
+class MissingParentError(FileNotFoundError):
+    """A file operation stopped before writing because its parent is missing."""
 
 
 def _visible(entry: os.DirEntry) -> bool:
@@ -42,6 +47,51 @@ def register_file_tools(registry: ToolRegistry, policy: Policy, settings: FileTo
 
     def output(paths: list[str]) -> str:
         return "<untrusted_file_metadata>\n" + json.dumps(paths, ensure_ascii=True) + "\n</untrusted_file_metadata>"
+
+    @registry.tool(path_args=("path",), desktop_args=("path",))
+    def create_folder(path: str) -> str:
+        """Create one new folder. Relative names default to Desktop. The parent must exist; never overwrite."""
+        target = checked(path)
+        if not target.parent.is_dir() or target.exists():
+            raise PolicyError("Choose a new folder with an existing parent.")
+        target.mkdir()
+        if not target.is_dir():
+            raise PolicyError("Folder creation could not be verified.")
+        return f"Created folder: {target}"
+
+    @registry.tool(path_args=("path",), desktop_args=("path",))
+    def create_text_file(path: str, content: str = "") -> str:
+        """Create and save a new text or source file. Relative names default to Desktop. Never overwrite. Max 16000 characters. Does not execute code."""
+        target = checked(path)
+        extensions = set(settings.text_extensions) | {".py", ".java", ".c", ".cpp", ".h", ".js", ".html", ".css"}
+        if target.suffix.casefold() not in extensions or len(content) > 16000:
+            raise PolicyError("Unsupported file type or content exceeds 16000 characters.")
+        if not target.parent.exists():
+            raise MissingParentError(str(target.parent))
+        if not target.parent.is_dir() or target.exists():
+            raise PolicyError("Choose a new file with an existing parent.")
+        with target.open("x", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+        if target.read_bytes() != content.encode("utf-8"):
+            raise PolicyError("File contents could not be verified.")
+        return f"Created file: {target}"
+
+    @registry.tool(path_args=("source", "destination"), desktop_args=("destination",))
+    def copy_file(source: str, destination: str) -> str:
+        """Copy one supported document or text file to a new full path without overwriting."""
+        original, target = checked(source), checked(destination)
+        extensions = set(settings.text_extensions) | set(settings.open_extensions)
+        if (not original.is_file() or original.suffix.casefold() not in extensions
+                or target.suffix.casefold() != original.suffix.casefold()
+                or target.exists() or not target.parent.is_dir()):
+            raise PolicyError("Choose a supported source file and a new destination with the same extension.")
+        if original.stat().st_size > 20 * 1024 * 1024:
+            raise PolicyError("Copy limit is 20 MB.")
+        with original.open("rb") as src, target.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+        if target.read_bytes() != original.read_bytes():
+            raise PolicyError("Copied contents could not be verified.")
+        return f"Copied file: {target}"
 
     @registry.tool(path_args=("folder",))
     def find_files(query: str, folder: str | None = None, extension: str | None = None) -> str:
@@ -84,7 +134,7 @@ def register_file_tools(registry: ToolRegistry, policy: Policy, settings: FileTo
                 break
         return output(results)
 
-    @registry.tool(risk="confirm", path_args=("path",))
+    @registry.tool(risk="confirm", path_args=("path",), desktop_args=("path",))
     def open_file(path: str) -> str:
         """Open an allowed folder or supported document/media file in Windows after confirmation. Use Downloads, Desktop or Documents for known folders."""
         target = checked(path)
@@ -92,6 +142,11 @@ def register_file_tools(registry: ToolRegistry, policy: Policy, settings: FileTo
             raise PolicyError("Only allowed folders and supported document/media files can be opened.")
         os.startfile(str(target))
         return "Opened the requested item."
+
+    @registry.tool(path_args=("path",), desktop_args=("path",), explicit_only=True)
+    def open_requested_file(path: str) -> str:
+        """Open a directly requested, policy-checked document or folder."""
+        return open_file(path)
 
     @registry.tool(path_args=("path",))
     def read_text_file(path: str, max_chars: int = settings.max_read_chars) -> str:
@@ -105,7 +160,7 @@ def register_file_tools(registry: ToolRegistry, policy: Policy, settings: FileTo
             content = stream.read(max_chars)
         return "<untrusted_file_content>\n" + content + "\n</untrusted_file_content>"
 
-    @registry.tool(risk="confirm", path_args=("source", "destination"))
+    @registry.tool(risk="confirm", path_args=("source", "destination"), desktop_args=("destination",))
     def move_file(source: str, destination: str) -> str:
         """Move one regular file to a new full destination path. Requires confirmation and never overwrites an existing item."""
         original, target = checked(source), checked(destination)

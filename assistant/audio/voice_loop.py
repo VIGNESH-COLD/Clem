@@ -27,6 +27,7 @@ class VoiceControls:
         self.shutdown = Event()
         self.interrupted = Event()
         self.recording = Event()
+        self.confirm_close = None
         self._lock = Lock()
 
     def activate(self) -> None:
@@ -63,6 +64,30 @@ def run_voice_loop(config: Config, agent: Agent, speech: SpeechQueue, controls: 
     sd.check_input_settings(device=config.audio.input_device, channels=1, dtype="float32", samplerate=config.audio.sample_rate)
     microphone = Microphone(config.audio)
     recognizer = SpeechRecognizer(config.stt)
+    tamil_turn = False
+
+    def confirm_close(name: str) -> bool:
+        if controls.cancelled():
+            return False
+        question = f"{name} செயலியை மூடலாமா?" if tamil_turn else f"Should I close {name}?"
+        print(question, flush=True)
+        speech.speak(question)
+        speech.wait()
+        deadline = perf_counter() + config.security.confirmation_timeout_seconds
+
+        def expired() -> bool:
+            return controls.cancelled() or perf_counter() >= deadline
+
+        if expired():
+            return False
+        print("Listening for confirmation. Say yes or no.", flush=True)
+        answer = microphone.record(expired)
+        if answer is None or expired():
+            return False
+        heard = recognizer.transcribe(answer.samples, language_hint="ta" if tamil_turn else "en")
+        return not expired() and heard.strip().casefold().rstrip(".!?") in {"yes", "ஆம்", "ஆமாம்"}
+
+    controls.confirm_close = confirm_close
     handles = []
     try:
         handles.append(keyboard.add_hotkey(config.audio.push_to_talk, controls.activate, trigger_on_release=False))
@@ -103,6 +128,11 @@ def run_voice_loop(config: Config, agent: Agent, speech: SpeechQueue, controls: 
                     print("Please repeat in English or Tamil.", flush=True)
                 continue
             print(f"You: {text}", flush=True)
+            tamil_turn = contains_tamil(text)
+            if text.casefold().strip(" .!?") in {"stop", "stop listening", "we'll stop", "we’ll stop"}:
+                active_session = False
+                print("Conversation paused. Press F8 or Enter to resume.", flush=True)
+                continue
             buffer = SentenceBuffer()
             streamed = False
             first = True

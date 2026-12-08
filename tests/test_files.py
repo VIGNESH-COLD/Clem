@@ -44,6 +44,22 @@ def test_result_cap(setup_files):
     assert len(json.loads(registry.execute("find_files", {"query": "note"}).splitlines()[1])) == 20
 
 
+def test_create_and_copy_without_overwrite(setup_files):
+    root, registry, approvals = setup_files
+    registry._policy.folders["desktop"] = root
+    agent = Agent(None, registry)
+    assert agent.reply("Create a folder named Projects on my desktop").startswith("Created folder:")
+    args = {"path": "Desktop/Projects/Main.java", "content": "class Main {}\n"}
+    assert registry.execute("create_text_file", args).startswith("Created file:")
+    assert registry.execute("create_text_file", {**args, "content": "overwrite"}).startswith("Error:")
+    assert (root / "Projects/Main.java").read_text() == "class Main {}\n"
+    assert registry.execute("copy_file", {"source": args["path"], "destination": "Desktop/Projects/Copy.java"}).startswith("Copied file:")
+    assert (root / "Projects/Copy.java").read_bytes() == (root / "Projects/Main.java").read_bytes()
+    assert registry.execute("create_text_file", {"path": "Desktop/Projects/run.exe", "content": "x"}).startswith("Error:")
+    assert registry.execute("create_folder", {"path": "Desktop/../escape"}).startswith("Error:")
+    assert not approvals
+
+
 def test_open_only_safe_files(setup_files, monkeypatch):
     root, registry, approvals = setup_files
     opened = []
@@ -74,14 +90,10 @@ def test_find_and_open_uses_real_result(setup_files, monkeypatch):
 
     agent = Agent(NoLLM(), registry)
     query = "find vignesh t resume.pdf in downloads and open it"
-    approvals.extend([False, True])
-    assert agent.reply(query).startswith("Error: action not confirmed")
-    assert opened == []
     assert agent.reply(query) == "Opened the requested item."
     assert opened == [str(pdf)]
     exact = root / "vignesh t resume.pdf"
     exact.touch()
-    approvals.append(True)
     assert agent.reply(query) == "Opened the requested item."
     assert opened[-1] == str(exact)
     assert "No matching file" in agent.reply("find missing.pdf in downloads and open it")
@@ -98,12 +110,22 @@ def test_direct_folder_open(setup_files, monkeypatch):
             raise AssertionError("Known folder opening must use the actual tool")
 
     agent = Agent(NoLLM(), registry)
-    approvals.extend([False, True, True])
-    assert agent.reply("Open Downloads.").startswith("Error: action not confirmed")
-    assert not opened
     assert agent.reply("Open my Downloads folder.") == "Opened Downloads."
     assert agent.reply("Open the downloads folder") == "Opened Downloads."
     assert opened == [str(root), str(root)]
+    assert not approvals
+
+
+def test_default_desktop_and_direct_open(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    registry._policy.folders["desktop"] = root
+    assert registry.execute("create_text_file", {"path": "note.txt", "content": "hello"}).startswith("Created file:")
+    assert (root / "note.txt").read_text() == "hello"
+    opened = []
+    monkeypatch.setattr(files.os, "startfile", opened.append)
+    assert Agent(None, registry).reply("Open note.txt") == "Opened the requested item."
+    assert opened == [str(root / "note.txt")]
+    assert not approvals
 
 
 def test_confirmed_move_and_recycle(setup_files, monkeypatch):

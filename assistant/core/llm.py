@@ -14,13 +14,14 @@ logger = logging.getLogger("clem")
 class OllamaLLM:
     def __init__(self, settings: LLM):
         self.settings = settings
-        self.client = Client(host=settings.host)
+        self.client = Client(host=settings.host, timeout=120.0)
 
-    def chat(self, messages: list[dict], tools: list[dict], *, stream: bool = False) -> Any:
+    def chat(self, messages: list[dict], tools: list[dict], *, stream: bool = False, response_schema=None) -> Any:
         response = self.client.chat(
             model=self.settings.model, messages=messages, tools=tools,
             options={"num_ctx": self.settings.num_ctx, "temperature": self.settings.temperature},
             keep_alive=self.settings.keep_alive, stream=stream,
+            **({"format": response_schema} if response_schema else {}),
         )
         if stream:
             return self._stream_with_metrics(response)

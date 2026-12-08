@@ -1,4 +1,5 @@
 assistant_name: Clem
+vision_model: moondream
 llm:
   model: qwen2.5:3b
   host: http://127.0.0.1:11434
@@ -35,13 +36,14 @@ audio:
 wakeword:
   enabled: false
   threshold: 0.5
+  phrase: hey clem
 security:
   confirmation_timeout_seconds: 10
   emergency_hotkey: esc
   website_allowlist: []
   log_retention_days: 30
   denied_path_components: [Windows, Program Files, Program Files (x86), ProgramData, AppData, .ssh, .git, .venv, .aws, .codex, .agents, Browser, 'User Data', Profiles]
-  denied_file_patterns: ['.env*', '*.env', '*.key', '*.pem', '*.pfx', '*.p12', 'audit.jsonl', 'clem.log*']
+  denied_file_patterns: ['.env*', '*.env', '*.key', '*.pem', '*.pfx', '*.p12', 'audit.jsonl', 'clem.log*', 'memory.sqlite3*']
 paths:
   data: data
   models: models
@@ -109,5 +111,5 @@ file_tools:
   max_results: 20
   search_timeout_seconds: 5
   max_read_chars: 6000
-  text_extensions: [.txt, .md, .py, .json, .csv, .yaml, .yml]
+  text_extensions: [.txt, .md, .py, .json, .csv, .yaml, .yml, .java, .c, .cpp, .h, .js, .html, .css]
   open_extensions: [.txt, .pdf, .docx, .xlsx, .pptx, .png, .jpg, .jpeg, .csv, .mp3, .mp4]

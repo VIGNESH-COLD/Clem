@@ -57,6 +57,7 @@ class Audio(Settings):
 class Wakeword(Settings):
     enabled: bool
     threshold: float = Field(ge=0, le=1)
+    phrase: str = Field(default="hey clem", min_length=3, max_length=80)
 
 
 class Security(Settings):
@@ -109,6 +110,7 @@ class Config(Settings):
     app_aliases: dict[str, str] = Field(default_factory=dict)
     debug: Debug
     file_tools: FileTools = Field(default_factory=FileTools)
+    vision_model: str = "moondream"
 
 
 def load_config(path: Path = PROJECT_ROOT / "config.yaml") -> Config:

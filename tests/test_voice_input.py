@@ -87,3 +87,26 @@ def test_continuous_session_uses_one_activation(monkeypatch):
     voice_loop.run_voice_loop(config, agent, speech, controls)
     assert spoken == ["Hello", "Open Notepad"]
     assert waits == [True, True]
+
+
+def test_spoken_close_confirmation(monkeypatch):
+    config = load_config()
+    speech = SimpleNamespace(stop=lambda: None, speak=lambda *a, **kw: None, wait=lambda: None)
+    controls = VoiceControls(speech)
+    recording = SimpleNamespace(samples=np.zeros(512), ended_at=0)
+    answers = iter(["Close Notepad.", "Yes.", "no", "yes please"])
+    def transcribe(samples, **kwargs):
+        if kwargs:
+            assert kwargs["language_hint"] == "en"
+        return next(answers)
+    monkeypatch.setattr(voice_loop.sd, "check_input_settings", lambda **kw: None)
+    monkeypatch.setattr(voice_loop, "Microphone", lambda settings: SimpleNamespace(record=lambda expired: recording))
+    monkeypatch.setattr(voice_loop, "SpeechRecognizer", lambda settings: SimpleNamespace(transcribe=transcribe))
+    monkeypatch.setattr(voice_loop.keyboard, "add_hotkey", lambda *a, **kw: None)
+    monkeypatch.setattr(voice_loop.keyboard, "remove_hotkey", lambda handle: None)
+    controls.activate()
+    def reply(text, **kwargs):
+        assert [controls.confirm_close("notepad") for _ in range(3)] == [True, False, False]
+        controls.emergency_stop()
+        return ""
+    voice_loop.run_voice_loop(config, SimpleNamespace(reply=reply), speech, controls)

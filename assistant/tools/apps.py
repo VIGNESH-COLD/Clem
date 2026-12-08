@@ -10,8 +10,9 @@ from assistant.security.policy import Policy, PolicyError
 from assistant.tools.registry import ToolRegistry
 
 
-def register_app_tools(registry: ToolRegistry, policy: Policy) -> None:
+def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=None, vision_model: str = 'moondream') -> None:
     launched: dict[str, list[tuple[int, float]]] = {}
+    launch_handles = {}
 
     def executable(name: str) -> Path:
         value = policy.resolve_app(name)
@@ -25,42 +26,422 @@ def register_app_tools(registry: ToolRegistry, policy: Policy) -> None:
             raise PolicyError("Configured application is not installed.")
         return path
 
+    def app_windows(name: str):
+        from pywinauto import Desktop
+
+        key = policy.canonical_app_name(name)
+        value = policy.resolve_app(key)
+        expected = None if value.startswith("shell:") else executable(key)
+        package = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}.get(key)
+        package_root = Path(os.environ["ProgramFiles"]) / "WindowsApps"
+        for window in Desktop(backend="uia").windows():
+            try:
+                image = Path(psutil.Process(window.process_id()).exe())
+                relative = image.relative_to(package_root) if image.is_relative_to(package_root) else None
+                packaged = (package and relative and relative.parts and
+                            relative.parts[0].startswith(package + "_") and
+                            relative.parts[0].endswith("__8wekyb3d8bbwe"))
+                if image == expected or packaged:
+                    yield window
+            except (psutil.Error, OSError):
+                continue
+
+    def verified_window_action(name, action, check):
+        """Retry only the same reversible operation on the same verified window."""
+        from time import sleep
+        windows = [window for window in app_windows(name) if window.is_visible()]
+        if len(windows) != 1:
+            raise PolicyError('Open exactly one window of that app and try again.')
+        window = windows[0]
+        identity = (getattr(window, 'handle', None), window.process_id())
+        for attempt in range(2):
+            if registry.cancellation.get()():
+                raise PolicyError('Request cancelled.')
+            if attempt:
+                current = [item for item in app_windows(name) if item.is_visible()]
+                if len(current) != 1 or identity[0] is None or (current[0].handle, current[0].process_id()) != identity:
+                    raise PolicyError('Target window changed; stopped.')
+                window = current[0]
+            action(window)
+            if check(window):
+                return True
+            sleep(0.15)
+        return False
+
+    @registry.tool(app_args=('name',), explicit_only=True)
+    def visual_check(name: str, expected: str) -> str:
+        """Assess a visible Notepad or Calculator window locally; no desktop input."""
+        if policy.canonical_app_name(name) not in {'notepad', 'calculator'} or len(expected) > 500:
+            raise PolicyError('Visual verification supports Notepad and Calculator only.')
+        if vision_client is None:
+            raise PolicyError('Local vision model unavailable.')
+        from time import monotonic, sleep
+        deadline = monotonic() + 3
+        while True:
+            if registry.cancellation.get()():
+                raise PolicyError('Request cancelled.')
+            windows = [window for window in app_windows(name) if window.is_visible() and not window.is_minimized()]
+            if len(windows) == 1 and windows[0].has_focus():
+                break
+            if monotonic() >= deadline:
+                raise PolicyError('The target window is not uniquely foregrounded.')
+            sleep(0.15)
+        if registry.cancellation.get()():
+            raise PolicyError('Request cancelled.')
+        from assistant.tools.desktop import verify_visible_image
+        image = windows[0].capture_as_image()
+        if image is None or registry.cancellation.get()():
+            raise PolicyError('Visual check unavailable or cancelled.')
+        return verify_visible_image(vision_client, vision_model, image, expected)
+
     @registry.tool(app_args=("name",))
     def open_app(name: str) -> str:
         """Open an installed allowlisted application by friendly name. Use list_available_apps to see supported names. No arguments are accepted."""
         name = policy.canonical_app_name(name)
+        if any(tracked_processes(name)):
+            windows = list(app_windows(name))
+            if windows:
+                windows[0].set_focus()
+                if windows[0].has_focus():
+                    return f"Switched to {name}."
+                return "Error: Could not focus the running application."
         value = policy.resolve_app(name)
         if value.startswith("shell:AppsFolder\\"):
             os.startfile(value)
+            launched.setdefault(name, [])
         else:
             process = subprocess.Popen([str(executable(name))], shell=False)
+            launches = launched.setdefault(name, [])
             try:
                 created = psutil.Process(process.pid).create_time()
-                launched.setdefault(name.strip().casefold(), []).append((process.pid, created))
+                launches.append((process.pid, created))
+                launch_handles[(process.pid, created)] = process
             except psutil.Error:
                 pass
         return f"Opened {name.strip().casefold()}."
 
+    def tracked_processes(name):
+        for pid, created in tuple(launched.get(policy.canonical_app_name(name), ())):
+            if pid <= 0:
+                continue
+            try:
+                process = psutil.Process(pid)
+                if process.create_time() == created:
+                    yield process
+            except psutil.NoSuchProcess:
+                continue
+
+    @registry.tool(explicit_only=True, app_args=("name",))
+    def monitor_app(name: str) -> str:
+        """Report current status of processes Clem launched."""
+        import json
+        rows = []
+        for pid, created in launched.get(policy.canonical_app_name(name), ()):
+            handle = launch_handles.get((pid, created))
+            exit_code = handle.poll() if handle is not None and hasattr(handle, "poll") else None
+            row = {"pid": pid, "exit_code": exit_code, "status": "exited" if exit_code is not None else "unknown"}
+            if exit_code is None and pid > 0:
+                try:
+                    process = psutil.Process(pid)
+                    if process.create_time() == created:
+                        row["status"] = process.status()
+                        row["children"] = [child.pid for child in process.children(recursive=True)]
+                    else:
+                        row["status"] = "exited"
+                except psutil.NoSuchProcess:
+                    row["status"] = "exited"
+                except psutil.AccessDenied:
+                    row["status"] = "access denied"
+            rows.append(row)
+        return json.dumps(rows)
+
+    @registry.tool(explicit_only=True)
+    def list_launched_apps() -> str:
+        """Report launch records for this session."""
+        import json
+        return json.dumps({name: json.loads(monitor_app(name)) for name in launched})
+
+    @registry.tool(explicit_only=True, app_args=("name",))
+    def list_app_windows(name: str) -> str:
+        """Read window state for one configured app."""
+        import json
+        return json.dumps([{"pid": window.process_id(), "visible": window.is_visible(),
+                            "minimized": window.is_minimized(), "maximized": window.is_maximized(),
+                            "focused": window.has_focus()} for window in app_windows(name)])
+
+    @registry.tool(explicit_only=True, risk="confirm", app_args=("name",))
+    def terminate_app(name: str) -> str:
+        """Terminate only matching processes launched in this session."""
+        processes = list(tracked_processes(name))
+        if not processes:
+            return "Error: No tracked process is running."
+        for process in processes:
+            process.terminate()
+        stopped, running = psutil.wait_procs(processes, timeout=5)
+        if running:
+            return "Error: Some processes are still running."
+        return f"Terminated {len(stopped)} process(es)."
+
+    @registry.tool(explicit_only=True)
+    def open_chrome_target(target: str) -> str:
+        """Open an explicitly requested address or Google search in Chrome."""
+        import re
+        from urllib.parse import urlencode
+        from assistant.tools.web import validate_url
+
+        value = target.strip()
+        if value.lower().startswith(("https://", "http://")):
+            url = value
+        elif re.fullmatch(r"(?:[\w-]+\.)+[a-zA-Z]{2,}(?:/\S*)?\.?", value):
+            url = "https://" + value.rstrip(".")
+        else:
+            url = "https://www.google.com/search?" + urlencode({"q": value})
+        validate_url(url)
+        subprocess.Popen([str(executable("chrome")), url], shell=False)
+        return "Requested Chrome to open " + url
+
+    @registry.tool(path_args=("path",), desktop_args=("path",))
+    def open_source_in_editor(path: str) -> str:
+        """Open an existing supported source or plain text file in VS Code. Does not run it."""
+        target = policy.resolve_path(path)
+        if not target.is_file() or target.suffix.casefold() not in {".txt", ".md", ".java", ".py", ".c", ".cpp", ".h", ".js", ".html", ".css"}:
+            raise PolicyError("Open an existing supported source or text file.")
+        process = subprocess.Popen([str(executable("vs code")), str(target)], shell=False)
+        if process.poll() not in (None, 0):
+            raise PolicyError("VS Code refused the launch request.")
+        return f"Requested VS Code to open: {target}"
+
+    @registry.tool(explicit_only=True, risk="confirm", path_args=("path",), desktop_args=("path",))
+    def run_editor_source(path: str) -> str:
+        """Compile and run the selected source in a dedicated VS Code task terminal."""
+        from assistant.tools.vscode_execution import run_in_editor
+        return run_in_editor(executable("vs code"), path, registry.cancellation.get())
+
+    @registry.tool(explicit_only=True, path_args=("path",), desktop_args=("path",))
+    def open_project_folder(path: str) -> str:
+        """Open a verified project folder in VS Code."""
+        target = policy.resolve_path(path)
+        if not target.is_dir():
+            raise PolicyError("Project folder does not exist.")
+        process = subprocess.Popen([str(executable("vs code")), "--reuse-window", str(target)])
+        if process.poll() not in (None, 0):
+            raise PolicyError("VS Code refused the launch request.")
+        return f"Requested VS Code to open: {target}"
+
+    @registry.tool(explicit_only=True)
+    def inspect_vscode_terminal() -> str:
+        """Check whether a visible VS Code terminal is exposed by Windows UI Automation."""
+        windows = [window for window in app_windows("vs code") if window.is_visible()]
+        if len(windows) != 1:
+            return "Error: Open exactly one VS Code window."
+        for item in windows[0].descendants():
+            if registry.cancellation.get()():
+                return "Error: Request cancelled."
+            if item.is_visible() and item.window_text().strip().casefold() in {"terminal", "integrated terminal"}:
+                return "A visible terminal-labelled control was detected in VS Code. This does not verify shell readiness."
+        return "Error: No visible terminal-labelled control was found."
+
+    @registry.tool(explicit_only=True)
+    def append_notepad(text: str) -> str:
+        """Insert user-provided text into a single blank Notepad document."""
+        if not text or len(text) > 4000:
+            raise PolicyError("Provide between 1 and 4000 characters.")
+        from time import monotonic, sleep
+        editors = []
+        deadline = monotonic() + 3
+        while not editors:
+            if registry.cancellation.get()():
+                raise PolicyError("Request cancelled.")
+            for window in app_windows("notepad"):
+                for editor in window.descendants(control_type="Edit"):
+                    if editor.is_visible() and editor.is_enabled() and editor.is_editable():
+                        editors.append(editor)
+            if editors or monotonic() >= deadline:
+                break
+            sleep(0.15)
+        if len(editors) != 1:
+            raise PolicyError("Open a single blank Notepad window and try again.")
+        editor = editors[0]
+        if editor.get_value():
+            raise PolicyError("Open a blank Notepad document first to protect existing text.")
+        # Use the app's edit control directly, without sending global keystrokes.
+        if registry.cancellation.get()():
+            raise PolicyError("Request cancelled.")
+        editor.iface_value.SetValue(text)
+        if editor.get_value().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
+            raise PolicyError("Could not verify the text insertion. Check Notepad.")
+        return "Inserted the text in Notepad."
+
+    @registry.tool(risk="confirm", app_args=("name",), explicit_only=True)
+    def focus_app(name: str) -> str:
+        """Bring a single verified window of an allowlisted application to the foreground."""
+        if not verified_window_action(name, lambda w: w.set_focus(), lambda w: w.has_focus()):
+            raise PolicyError("Windows did not activate the requested window.")
+        return f"Switched to {policy.canonical_app_name(name)}."
+
+    @registry.tool(app_args=("name",), explicit_only=True)
+    def inspect_app(name: str) -> str:
+        """List visible interface controls in one verified allowlisted application without interacting."""
+        windows = [window for window in app_windows(name) if window.is_visible()]
+        if len(windows) != 1:
+            raise PolicyError("Open exactly one window of that app first.")
+        controls = []
+        for item in windows[0].descendants():
+            if registry.cancellation.get()():
+                raise PolicyError("Request cancelled.")
+            if item.element_info.control_type not in {"Button", "MenuItem", "CheckBox", "RadioButton", "TabItem"}:
+                continue
+            if item.is_visible():
+                label = item.window_text().strip()[:120]
+                if label:
+                    controls.append(f"{item.element_info.control_type}: {label}")
+            if len(controls) >= 30:
+                break
+        return "Visible controls (read-only):\n" + ("\n".join(controls) or "No named controls found.")
+
+    @registry.tool(risk="confirm", explicit_only=True)
+    def open_notepad_menu(menu: str) -> str:
+        """Open the File, Edit or View menu of a single Notepad window."""
+        menu = menu.title()
+        if menu not in {"File", "Edit", "View"}:
+            raise PolicyError("Supported Notepad menus are File, Edit and View.")
+        windows = list(app_windows("notepad"))
+        if len(windows) != 1:
+            raise PolicyError("Open exactly one Notepad window first.")
+        controls = [item for item in windows[0].descendants(control_type="MenuItem")
+                    if item.window_text() == menu and item.is_visible() and item.is_enabled()]
+        if len(controls) != 1:
+            raise PolicyError("The requested menu is unavailable.")
+        controls[0].invoke()
+        return f"Opened the Notepad {menu} menu."
+
+    @registry.tool(risk="confirm", app_args=("name",), explicit_only=True)
+    def resize_app(name: str, action: str) -> str:
+        """Minimize, maximize or restore one verified allowlisted window."""
+        if action not in {"minimize", "maximize", "restore"}:
+            raise PolicyError("Unsupported window action.")
+        if action == "minimize":
+            verified = verified_window_action(name, lambda w: w.minimize(), lambda w: w.is_minimized())
+        elif action == "maximize":
+            verified = verified_window_action(name, lambda w: w.maximize(), lambda w: w.is_maximized())
+        else:
+            verified = verified_window_action(name, lambda w: w.restore(), lambda w: not w.is_minimized() and not w.is_maximized())
+        if not verified:
+            raise PolicyError("Windows did not verify the requested window state.")
+        return f"{action.title()} completed for {policy.canonical_app_name(name)}."
+
     @registry.tool(risk="confirm", app_args=("name",))
     def close_app(name: str) -> str:
         """Request normal window close for an allowlisted app launched by Clem. Requires confirmation; never force-kills processes."""
-        from pywinauto import Desktop
+        import pywintypes
+        import win32con
+        import win32gui
+        import win32process
 
         key = policy.canonical_app_name(name)
         if key == "explorer":
             raise PolicyError("Closing the Windows shell is not permitted.")
-        closed = 0
+        if key not in launched:
+            raise PolicyError("Clem has no launch record for that app in this session.")
+        pids = set()
         for pid, created in launched.get(key, []):
             try:
                 process = psutil.Process(pid)
                 if process.create_time() != created:
                     continue
-                for window in Desktop(backend="win32").windows(process=pid, visible_only=True):
-                    window.close()
-                    closed += 1
+                pids.add(pid)
             except (psutil.Error, OSError):
                 continue
-        return f"Requested close for {closed} window(s). Unsaved-work prompts may remain."
+        # Browsers and packaged apps may hand the launch to another process.
+        value = policy.resolve_app(key)
+        expected = None if value.startswith("shell:") else executable(key)
+        package = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}.get(key)
+        package_root = Path(os.environ["ProgramFiles"]) / "WindowsApps"
+        windows = []
+        handles = []
+        win32gui.EnumWindows(lambda hwnd, _: handles.append(hwnd) or True, None)
+        for hwnd in handles:
+            try:
+                if not win32gui.IsWindowVisible(hwnd):
+                    continue
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid in pids:
+                    windows.append((hwnd, pid))
+                    continue
+                image = Path(psutil.Process(pid).exe())
+                relative = image.relative_to(package_root) if image.is_relative_to(package_root) else None
+                packaged = (package and relative and relative.parts and
+                            relative.parts[0].startswith(package + "_") and
+                            relative.parts[0].endswith("__8wekyb3d8bbwe"))
+                if image == expected or packaged:
+                    windows.append((hwnd, pid))
+            except (psutil.Error, OSError, pywintypes.error):
+                continue
+        if not windows:
+            return f"No open {key} window found."
+        from time import monotonic, sleep
+
+        def still_open(hwnd: int, pid: int) -> bool:
+            try:
+                return bool(win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == pid)
+            except pywintypes.error:
+                return False
+
+        for hwnd, pid in windows:
+            if registry.cancellation.get()():
+                raise PolicyError("Request cancelled.")
+            if still_open(hwnd, pid):
+                try:
+                    win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                except pywintypes.error:
+                    if still_open(hwnd, pid):
+                        raise PolicyError("Windows refused the window close request.") from None
+        deadline = monotonic() + 2
+        while any(still_open(hwnd, pid) for hwnd, pid in windows):
+            if monotonic() >= deadline:
+                return f"Close requested for {key}. Check the app for a save prompt."
+            sleep(0.05)
+        return f"Closed the {key} window(s)."
+
+    @registry.tool(explicit_only=True)
+    def list_installed_apps() -> str:
+        """List Windows Start menu application entries for the current user."""
+        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        command = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+                   "$ErrorActionPreference = 'Stop'; Get-StartApps | Sort-Object Name -Unique | "
+                   "Select-Object -ExpandProperty Name")
+        try:
+            result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
+                                    capture_output=True, encoding="utf-8", timeout=30, check=True,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            raise PolicyError("Windows could not provide the Start menu application list.") from None
+        names = [name for name in result.stdout.splitlines() if name.strip()]
+        return f"Windows Start menu ({len(names)} entries):\n" + "\n".join(names)
+
+    @registry.tool(explicit_only=True)
+    def open_start_app(name: str) -> str:
+        """Launch an exact Windows Start menu entry selected by the user."""
+        import json
+
+        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        command = ("$ErrorActionPreference='Stop'; "
+                   "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
+                   "$app=Get-StartApps | Where-Object { $_.Name -eq $env:CLEM_START_NAME } | "
+                   "Sort-Object Name -Unique | Select-Object -First 1; "
+                   "if ($app) { $app.AppID | ConvertTo-Json -Compress }")
+        try:
+            result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
+                                    env={**os.environ, "CLEM_START_NAME": name}, capture_output=True,
+                                    encoding="utf-8", timeout=30, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            if not result.stdout.strip():
+                return f"No Windows Start menu entry named {name} was found."
+            app_id = json.loads(result.stdout)
+            explorer = Path(os.environ["SystemRoot"]) / "explorer.exe"
+            subprocess.Popen([str(explorer), "shell:AppsFolder" + chr(92) + app_id])
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+            raise PolicyError("Windows could not launch the requested Start menu entry.") from None
+        return f"Requested launch of {name}."
 
     @registry.tool()
     def list_available_apps() -> str:

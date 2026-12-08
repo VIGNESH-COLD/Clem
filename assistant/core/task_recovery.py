@@ -1,0 +1,171 @@
+"""Scoped recovery adapters. A proposal ends with the operation to verify."""
+from dataclasses import dataclass
+import json
+
+from assistant.core.task_failure import OBSERVATIONS, SOURCE_EXECUTION_TOOLS
+from assistant.tools.code_executor import java_entry
+
+
+@dataclass(frozen=True)
+class RecoveryContext:
+    request: str
+    request_id: str
+    plan_id: str
+    version: int
+    action: object
+    record: object
+    completed: tuple
+    completed_history: tuple
+    remaining: tuple
+    attempts: tuple
+    confirmations: tuple
+
+    def objective(self, instructions, observed):
+        failure = self.record.failure
+        return json.dumps({
+            "original_request": self.request,
+            "request_id": self.request_id,
+            "plan_id": self.plan_id,
+            "plan_version": self.version,
+            "failed_action": self.action.id,
+            "failed_tool": self.action.tool,
+            "actual_arguments": {key: value for key, value in self.record.arguments.items() if key != "content"},
+            "error_category": failure.category,
+            "untrusted_tool_result": self.record.result[:3000],
+            "untrusted_diagnostics": [
+                {key: row[key][:2000] for key in ("stdout", "stderr")} for row in failure.diagnostics
+            ],
+            "expected_stdout": self.action.expected_stdout,
+            "observed_state": observed,
+            "completed_actions": self.completed_history,
+            "remaining_dependencies": {action.id: action.depends_on for action in self.remaining},
+            "previous_attempts": self.attempts,
+            "confirmation_required": self.confirmations,
+            "scope": instructions,
+        })
+
+
+@dataclass(frozen=True)
+class RecoveryProposal:
+    prerequisites: tuple
+    terminal: object
+    retry_permitted: bool = False
+    signature: tuple = ()
+
+
+def repair_dependency(context, registry, propose):
+    action = context.action
+    if context.record.failure.category != "dependency":
+        return None
+    target = registry.resolve_tool_path(action.tool, "path", action.args["path"])
+    if target.exists():
+        return None
+    missing = []
+    parent = target.parent
+    while not parent.exists() and parent != parent.parent and len(missing) < 4:
+        missing.append(parent)
+        parent = parent.parent
+    if not missing or not parent.is_dir():
+        return None
+    expected = list(reversed(missing))
+    steps = propose(context.objective(
+        "Create exactly the observed missing directories in order, with no other actions.",
+        {"missing_parents": [str(path) for path in expected]}))
+    if [registry.resolve_tool_path(step.tool, "path", step.args["path"])
+        for step in steps if step.tool == "create_folder"] != expected or len(steps) != len(expected):
+        return None
+    return RecoveryProposal(tuple(steps), action, retry_permitted=True)
+
+
+def repair_observation(context, registry, propose):
+    action = context.action
+    if action.tool not in OBSERVATIONS:
+        return None
+    candidates = propose(context.objective(
+        "Return one read-only observation of the same target, or request clarification.", {}))
+    if len(candidates) != 1:
+        return None
+    candidate = candidates[0]
+    equivalent = {action.tool, candidate.tool} <= {"inspect_app", "list_app_windows"}
+    if candidate.args != action.args or not (candidate.tool == action.tool or equivalent):
+        return None
+    prerequisites = () if candidate.tool == action.tool else (candidate,)
+    return RecoveryProposal(prerequisites, action, retry_permitted=True)
+
+
+def repair_generated_source(context, registry, propose):
+    action = context.action
+    if action.tool not in SOURCE_EXECUTION_TOOLS or action.tool not in context.confirmations:
+        return None
+    selected = registry.resolve_tool_path(action.tool, "path", action.args["path"])
+    project = action.tool == "run_java_project"
+    entry = java_entry(selected) if project else selected
+    if entry is None:
+        return None
+    root = selected if project else entry.parent
+    # Standalone entry tools can carry explicitly produced local dependencies.
+    required = set(action.depends_on)
+    for step in reversed(context.completed):
+        if step.id in required:
+            required.update(step.depends_on)
+    originals = {}
+    for step in context.completed:
+        if step.tool != "create_text_file":
+            continue
+        path = registry.resolve_tool_path(step.tool, "path", step.args["path"])
+        if (path == entry or path.is_relative_to(root)
+                and (project or step.id in required)):
+            originals[path] = step.args.get("content", "")
+    if len(originals) > 1 and not project and entry.suffix.lower() not in {".js", ".c", ".cpp", ".cc", ".cxx"}:
+        return None
+    if entry not in originals or len(originals) > 12:
+        return None
+    for path, content in originals.items():
+        if not path.is_file() or path.stat().st_size != len(content.encode("utf-8")):
+            return None
+        if path.read_bytes() != content.encode("utf-8"):
+            return None
+    # Never reuse an existing output tree, even if created by an earlier attempt.
+    destination = root / ("ClemRepair" if context.version == 1 else f"ClemRepair-{context.version}")
+    if destination.exists():
+        return None
+    mapped = {destination / path.relative_to(root): content for path, content in originals.items()}
+    fixes = propose(context.objective(
+        "Return new create_text_file actions only for the files that need correction. "
+        "Use exactly the given destination paths. Unchanged generated files will be staged automatically.",
+        {"entry": str(entry), "untrusted_generated_files_by_destination": {
+            str(path): content for path, content in mapped.items()}}))
+    if not fixes:
+        return None
+    revised = mapped.copy()
+    provided = {}
+    for step in fixes:
+        if step.tool != "create_text_file":
+            return None
+        path = registry.resolve_tool_path(step.tool, "path", step.args["path"])
+        if path not in mapped or path in provided or not step.args.get("content"):
+            return None
+        provided[path] = step
+        revised[path] = step.args["content"]
+    if revised == mapped:
+        return None
+    # Construct folders shallowest first and keep the planner's corrective write order.
+    folders = {parent for path in mapped for parent in path.parents if parent.is_relative_to(destination)}
+    action_type = type(action)
+    steps = [
+        action_type(id=f"stage-folder-{index}", tool="create_folder", args={"path": str(path)})
+        for index, path in enumerate(sorted(folders, key=lambda path: (len(path.parts), path)))
+    ]
+    steps.extend(fixes)
+    steps.extend(
+        action_type(id=f"stage-file-{index}", tool="create_text_file",
+                    args={"path": str(path), "content": content})
+        for index, (path, content) in enumerate(mapped.items()) if path not in provided
+    )
+    retry_path = destination if project else destination / entry.name
+    terminal = action.model_copy(update={"args": {**action.args, "path": str(retry_path)}})
+    signature = tuple(sorted((str(path.relative_to(destination)), content) for path, content in revised.items()))
+    return RecoveryProposal(tuple(steps), terminal, signature=signature)
+
+
+DEFAULT_STRATEGIES = (repair_dependency, repair_observation, repair_generated_source)

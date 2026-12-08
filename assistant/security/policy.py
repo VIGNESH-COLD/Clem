@@ -61,12 +61,17 @@ class Policy:
             if normalized in self.denied_components or any(fnmatch.fnmatchcase(normalized, pattern) for pattern in self.denied_patterns):
                 raise PolicyError("Path is denied by security policy.")
 
-    def resolve_path(self, value: str | Path) -> Path:
+    def resolve_path(self, value: str | Path, *, default_folder: str | None = None) -> Path:
         """Reject traversal, remote paths, alternate streams and resolved escapes."""
         raw = str(value)
         alias = raw.casefold().strip()
         if alias in self.folders:
             raw = str(self.folders[alias])
+        else:
+            # Support Desktop/Projects and other known-folder-relative paths.
+            first, separator, rest = raw.replace("\\", "/").partition("/")
+            if separator and first.casefold() in self.folders:
+                raw = str(self.folders[first.casefold()] / rest)
         if not raw or raw.startswith(("\\\\", "//")):
             raise PolicyError("Remote or device paths are not permitted.")
         path = Path(raw)
@@ -75,7 +80,7 @@ class Policy:
         if not path.is_absolute():
             if path.drive or path.root:
                 raise PolicyError("Drive-relative paths are not permitted.")
-            path = PROJECT_ROOT / path
+            path = self.folders.get(default_folder, PROJECT_ROOT) / path
         self._check_components(path)
         try:
             resolved = path.resolve()

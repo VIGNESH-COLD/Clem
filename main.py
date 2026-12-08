@@ -6,10 +6,17 @@ from assistant.config import load_config
 from assistant.logging_setup import configure_logging
 from assistant.core.agent import Agent
 from assistant.core.llm import OllamaLLM
+from assistant.core.ollama_service import ensure_ollama
+from assistant.core.memory import Memory, register_memory_tools
 from assistant.tools import examples
+from assistant.tools.browser_controller import register_browser_tools
+from assistant.tools.diagnostics import register_diagnostics, environment_report
+from assistant.tools.code_executor import register_code_tools
+from assistant.tools.terminal_manager import register_terminal_tools
 from assistant.tools.apps import register_app_tools
 from assistant.tools.files import register_file_tools
 from assistant.tools.web import register_web_tools
+from assistant.tools.desktop import register_desktop_tools
 from assistant.tools.registry import registry
 from assistant.security.policy import Policy
 from assistant.security.confirm import TextConfirmation
@@ -17,23 +24,42 @@ from assistant.security.audit import AuditLog
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Clem (Phase 5)")
+    parser = argparse.ArgumentParser(description="Clem local desktop assistant")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--text", action="store_true", help="No audio")
     modes.add_argument("--voice", action="store_true", help="Push-to-talk microphone input and spoken output")
+    modes.add_argument("--gui", action="store_true", help="Desktop chat with approval and stop controls")
+    modes.add_argument("--diagnostics", action="store_true", help="Report environment availability")
     args = parser.parse_args()
     config = load_config()
+    if args.diagnostics:
+        import json
+        print(json.dumps(environment_report(Policy(config)), indent=2))
+        return
     logger = configure_logging(config)
-    logger.info("Phase 5 started")
+    logger.info("Clem started")
+    print("Checking local Ollama server...", flush=True)
+    if ensure_ollama(config.llm.host, config.paths.logs / "ollama.log"):
+        logger.info("Local Ollama server ready")
+    else:
+        logger.warning("Local Ollama startup unavailable")
+        print("Ollama could not start. Check that it is installed and see data/logs/ollama.log. Direct commands remain available.", flush=True)
     policy = Policy(config)
     confirmation = TextConfirmation(config.security.confirmation_timeout_seconds)
     audit = AuditLog(config.paths.logs / "audit.jsonl")
     registry.configure_security(policy=policy, confirm=confirmation, audit=audit)
-    register_app_tools(registry, policy)
-    register_file_tools(registry, policy, config.file_tools)
-    register_web_tools(registry)
     llm = OllamaLLM(config.llm)
-    agent = Agent(llm, registry, config.llm.max_tool_iterations)
+    register_app_tools(registry, policy, llm.client, config.vision_model)
+    register_diagnostics(registry, policy)
+    register_file_tools(registry, policy, config.file_tools)
+    register_browser_tools(registry)
+    register_code_tools(registry)
+    register_terminal_tools(registry)
+    register_web_tools(registry)
+    register_desktop_tools(registry, llm.client, config.vision_model)
+    memory = Memory(config.paths.data / "memory.sqlite3")
+    register_memory_tools(registry, memory)
+    agent = Agent(llm, registry, config.llm.max_tool_iterations, memory=memory, route_intent=True)
     speech = None
     if not args.text:
         try:
@@ -42,6 +68,14 @@ def main() -> None:
         except Exception as error:
             logger.error("Voice startup failed: %s", type(error).__name__)
             print("Voice output unavailable; continuing in text mode.")
+    if args.gui:
+        try:
+            from assistant.ui.gui import run_gui
+            run_gui(agent, name=config.assistant_name, confirmation_timeout=config.security.confirmation_timeout_seconds, speech=speech, emergency_hotkey=config.security.emergency_hotkey, config=config)
+        finally:
+            if speech:
+                speech.close()
+        return
     if args.voice and speech:
         try:
             if config.llm.warm_on_voice_start:
@@ -55,6 +89,8 @@ def main() -> None:
             controls = VoiceControls(speech)
 
             def confirm_voice_action(name: str, arguments: dict) -> bool:
+                if name == "close_app":
+                    return bool(controls.confirm_close and controls.confirm_close(arguments["name"]))
                 return not controls.cancelled() and confirmation(name, arguments) and not controls.cancelled()
 
             registry.configure_security(policy=policy, confirm=confirm_voice_action, audit=audit)
@@ -70,6 +106,19 @@ def main() -> None:
             speech.close()
             speech = None
     mode = "typed input, voice output" if speech else "text mode"
+    from threading import Event
+    stopped = Event()
+    handle = None
+    try:
+        import keyboard
+        def emergency():
+            stopped.set()
+            agent.pending_desktop_plan = None
+            if speech:
+                speech.stop()
+        handle = keyboard.add_hotkey(config.security.emergency_hotkey, emergency)
+    except Exception:
+        logger.warning("Emergency hotkey unavailable")
     print(f"{config.assistant_name}: ready ({mode}). Type /quit to exit or /stop to stop speech.")
     try:
         while True:
@@ -84,26 +133,34 @@ def main() -> None:
             if speech:
                 speech.stop()
             if text.lower() == "/stop":
+                agent.pending_desktop_plan = None
                 continue
+            stopped.clear()
             if speech:
                 buffer = SentenceBuffer()
                 streamed = []
 
                 def on_text(chunk: str) -> None:
+                    if stopped.is_set():
+                        return
                     streamed.append(chunk)
                     for sentence in buffer.feed(chunk):
                         speech.enqueue(sentence)
 
-                reply = agent.reply(text, on_text=on_text)
-                if streamed:
+                reply = agent.reply(text, on_text=on_text, cancelled=stopped.is_set)
+                if stopped.is_set():
+                    speech.stop()
+                elif streamed:
                     for sentence in buffer.finish():
                         speech.enqueue(sentence)
                 else:
                     speech.speak(reply, tamil_status=contains_tamil(text))
             else:
-                reply = agent.reply(text)
+                reply = agent.reply(text, cancelled=stopped.is_set)
             print(f"{config.assistant_name}: {reply}")
     finally:
+        if handle is not None:
+            keyboard.remove_hotkey(handle)
         if speech:
             speech.close()
 

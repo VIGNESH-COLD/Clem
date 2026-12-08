@@ -29,10 +29,10 @@ class SpeechRecognizer:
             return WhisperModel("base", **options)
         raise RuntimeError("The configured Whisper model is not cached locally.")
 
-    def transcribe(self, samples: np.ndarray) -> str:
+    def transcribe(self, samples: np.ndarray, *, language_hint: str | None = None) -> str:
         if not len(samples):
             return ""
-        language = None if self.settings.language.casefold() == "auto" else self.settings.language
+        language = language_hint or (None if self.settings.language.casefold() == "auto" else self.settings.language)
         segments, info = self.model.transcribe(samples, language=language, beam_size=self.settings.beam_size, vad_filter=True, condition_on_previous_text=False)
         if info is not None:
             logger.info("STT detected language: %s", info.language)

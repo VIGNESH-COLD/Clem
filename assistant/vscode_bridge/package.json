@@ -1,0 +1,1 @@
+{"name":"clem-terminal","publisher":"clem","version":"0.1.0","engines":{"vscode":"^1.85.0"},"main":"./main.js","activationEvents":["onStartupFinished"]}

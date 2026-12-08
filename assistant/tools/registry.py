@@ -1,7 +1,9 @@
 """Explicitly registered, validated local tools."""
 
 import inspect
+from dataclasses import dataclass, field
 import logging
+from contextvars import ContextVar
 from typing import Any
 from typing import Callable, Literal, get_type_hints
 from uuid import uuid4
@@ -15,9 +17,44 @@ Risk = Literal["safe", "confirm", "blocked"]
 logger = logging.getLogger("clem")
 
 
+class ToolErrorResult(str):
+    """An error with a typed category and the existing display representation."""
+
+    def __new__(cls, message: str, category: str, exception: Exception | None = None):
+        value = super().__new__(cls, message)
+        value.category = category
+        value.exception = exception
+        return value
+
+
+@dataclass
+class ToolCall:
+    name: str
+    status: str = "running"
+    result: str = ""
+
+
+@dataclass
+class RequestExecution:
+    request: str
+    id: str = field(default_factory=lambda: uuid4().hex)
+    calls: list[ToolCall] = field(default_factory=list)
+    cancelled: bool = False
+    targets: dict[str, str] = field(default_factory=dict)
+
+
 class ToolRegistry:
     def __init__(self, *, policy: Policy | None = None, confirm: Callable[[str, dict], bool] | None = None, audit: AuditLog | None = None):
         self._tools: dict = {}
+        self._explicit_only: set[str] = set()
+        self._desktop_args: dict[str, tuple[str, ...]] = {}
+        self.last_opened_app: str | None = None
+        self.cancellation = ContextVar('tool_cancellation', default=lambda: False)
+        self.last_exception = ContextVar("tool_exception", default=None)
+        self.last_status = ContextVar("tool_status", default=None)
+        self.last_arguments = ContextVar("tool_arguments", default=None)
+        self.execution = ContextVar("request_execution", default=None)
+        self.progress = ContextVar("request_progress", default=None)
         self.configure_security(policy=policy, confirm=confirm, audit=audit)
 
     def configure_security(self, *, policy: Policy | None, confirm: Callable[[str, dict], bool] | None, audit: AuditLog | None) -> None:
@@ -25,7 +62,7 @@ class ToolRegistry:
         self._confirm = confirm
         self._audit = audit or AuditLog(PROJECT_ROOT / "data" / "logs" / "audit.jsonl")
 
-    def tool(self, *, risk: Risk = "safe", path_args: tuple[str, ...] = (), app_args: tuple[str, ...] = ()) -> Callable:
+    def tool(self, *, risk: Risk = "safe", path_args: tuple[str, ...] = (), app_args: tuple[str, ...] = (), explicit_only: bool = False, desktop_args: tuple[str, ...] = ()) -> Callable:
         if risk not in ("safe", "confirm", "blocked"):
             raise ValueError("Invalid tool risk")
 
@@ -42,7 +79,12 @@ class ToolRegistry:
             model = create_model(fn.__name__ + "Args", __config__=ConfigDict(extra="forbid", strict=True), **fields)
             if not set(path_args + app_args) <= fields.keys() or set(path_args) & set(app_args):
                 raise ValueError("Policy argument names must match distinct tool parameters")
+            if not set(desktop_args) <= set(path_args):
+                raise ValueError("Desktop defaults require policy-checked path arguments")
+            self._desktop_args[fn.__name__] = desktop_args
             self._tools[fn.__name__] = (fn, risk, model, path_args, app_args)
+            if explicit_only:
+                self._explicit_only.add(fn.__name__)
             return fn
         return register
 
@@ -50,7 +92,62 @@ class ToolRegistry:
         return [{"type": "function", "function": {
             "name": name, "description": inspect.getdoc(fn) or "",
             "parameters": model.model_json_schema(),
-        }} for name, (fn, risk, model, _, _) in self._tools.items() if risk == "safe" or (risk == "confirm" and self._confirm is not None and self._policy is not None)]
+        }} for name, (fn, risk, model, _, _) in self._tools.items() if name not in self._explicit_only and (risk == "safe" or (risk == "confirm" and self._confirm is not None and self._policy is not None))]
+
+    def is_explicit_only(self, name: str) -> bool:
+        return name in self._explicit_only
+
+    def planning_schemas(self) -> list[dict]:
+        """Expose only supported local primitives to the task planner."""
+        permitted = {
+            "create_folder", "create_text_file", "copy_file", "move_file",
+            "delete_file", "list_folder", "find_files", "read_text_file",
+            "open_app", "list_running_apps", "list_available_apps",
+            "open_source_in_editor", "open_project_folder", "list_app_windows",
+            "inspect_app", "focus_app", "resize_app", "append_notepad",
+            "environment_diagnostics", "terminal_action", "run_local_source",
+            "run_java_project", "run_editor_source", "open_google_search",
+            "browser_screenshot", "browse_page", "visual_check", "interact_with_page",
+            "open_file", "monitor_app", "list_installed_apps", "list_launched_apps",
+            "close_app", "inspect_vscode_terminal",
+        }
+        return [
+            {"name": name, "description": inspect.getdoc(fn) or "",
+             "parameters": model.model_json_schema(), "confirmation": risk == "confirm",
+             "path_args": path_args, "app_args": app_args}
+            for name, (fn, risk, model, path_args, app_args) in self._tools.items()
+            if name in permitted and risk != "blocked"
+            and (risk != "confirm" or self._confirm is not None)
+        ]
+
+    def validate_planned_arguments(self, name: str, args: dict) -> None:
+        if name not in {schema["name"] for schema in self.planning_schemas()}:
+            raise ValueError("Tool unavailable for planning.")
+        _, risk, model, path_args, app_args = self._tools[name]
+        validated = model.model_validate(args)
+        if name == "browse_page" and validated.action not in {"search", "read"}:
+            raise ValueError("Planned browser operations support search and read.")
+        if name == "interact_with_page" and validated.action != "fill":
+            raise ValueError("Planned form interaction supports verified field fills.")
+        if (path_args or app_args or risk == "confirm") and self._policy is None:
+            raise ValueError("Security policy unavailable.")
+        if self._policy is not None:
+            for key in path_args:
+                value = getattr(validated, key)
+                if value is not None:
+                    default = "desktop" if key in self._desktop_args[name] else None
+                    self._policy.resolve_path(value, default_folder=default)
+            for key in app_args:
+                self._policy.resolve_app(getattr(validated, key))
+
+    def resolve_tool_path(self, name: str, key: str, value: str):
+        if self._policy is None or key not in self._tools[name][3]:
+            raise PolicyError("Tool path is not policy-checked.")
+        default = "desktop" if key in self._desktop_args[name] else None
+        return self._policy.resolve_path(value, default_folder=default)
+
+    def available_app_names(self) -> set[str]:
+        return set(self._policy.apps) if self._policy is not None else set()
 
     def match_direct_app(self, text: str) -> str | None:
         """Match only exact, explicit open requests for configured apps."""
@@ -61,14 +158,40 @@ class ToolRegistry:
         return name if name in self._policy.apps else None
 
     def execute(self, name: str, args: dict) -> str:
+        execution = self.execution.get()
+        if execution is None:
+            return self._execute(name, args)
+        call = ToolCall(name if isinstance(name, str) and name in self._tools else "unknown")
+        execution.calls.append(call)
+        progress = self.progress.get()
+        if progress:
+            progress(f"Running {call.name}")
+        call.result = self._execute(name, args)
+        call.status = "failed" if call.result.startswith("Error:") else "completed"
+        if call.status == "completed" and call.name in self._tools:
+            _, _, _, path_args, app_args = self._tools[call.name]
+            for key in (*path_args, *app_args):
+                value = args.get(key)
+                if isinstance(value, str):
+                    execution.targets["path" if key in path_args else "application"] = value
+        if progress:
+            progress(f"{call.name} {call.status}")
+        return call.result
+
+    def _execute(self, name: str, args: dict) -> str:
         """Validate, authorize, confirm and audit every registry call."""
         status = "error"
+        self.last_exception.set(None)
+        self.last_arguments.set(None)
         confirmed = False
         call_id = uuid4().hex
         is_known = isinstance(name, str) and name in self._tools
         known_name = name if is_known else "unknown"
         audit_args: dict[str, Any] = {}
         try:
+            if self.cancellation.get()():
+                status = "cancelled"
+                return "Error: request cancelled."
             if not is_known:
                 status = "unknown_tool"
                 return "Error: unknown tool."
@@ -90,9 +213,13 @@ class ToolRegistry:
             if self._policy is not None:
                 for key in path_args:
                     if arguments[key] is not None:
-                        arguments[key] = str(self._policy.resolve_path(arguments[key]))
+                        if key in self._desktop_args[name]:
+                            arguments[key] = str(self._policy.resolve_path(arguments[key], default_folder="desktop"))
+                        else:
+                            arguments[key] = str(self._policy.resolve_path(arguments[key]))
                 for key in app_args:
                     self._policy.resolve_app(arguments[key])
+            self.last_arguments.set(arguments.copy())
             if risk == "confirm":
                 if self._confirm is None or self._confirm(name, arguments) is not True:
                     status = "confirmation_denied"
@@ -102,16 +229,38 @@ class ToolRegistry:
                     if arguments[key] is not None and str(self._policy.resolve_path(arguments[key])) != arguments[key]:
                         raise PolicyError("Path changed during confirmation.")
             # Durable attempt record before any function runs. If it fails, do not execute.
+            if self.cancellation.get()():
+                status = "cancelled"
+                return "Error: request cancelled."
             self._audit.append(tool=known_name, args=audit_args, status="authorized", confirmed=confirmed, call_id=call_id)
-            result = str(fn(**arguments))
-            status = "success"
+            if self.cancellation.get()():
+                status = "cancelled"
+                return "Error: request cancelled."
+            outcome = fn(**arguments)
+            result = str(outcome)
+            if name == "open_app" and not result.startswith("Error:") and self._policy:
+                self.last_opened_app = self._policy.canonical_app_name(arguments["name"])
+            status = "error" if result.startswith("Error:") else "success"
+            if isinstance(outcome, ToolErrorResult):
+                status = "failure:" + outcome.category
+                self.last_exception.set(outcome.exception)
             return result
         except PolicyError as error:
+            self.last_exception.set(error)
             status = "policy_denied"
             return f"Error: {error}"
-        except Exception:
+        except Exception as error:
+            self.last_exception.set(error)
+            logger.error("Tool %s raised %s (call %s)", known_name, type(error).__name__, call_id)
+            if isinstance(error, PermissionError):
+                return "Error: Permission denied."
+            if isinstance(error, FileNotFoundError):
+                return "Error: Required file or executable unavailable."
+            if isinstance(error, TimeoutError):
+                return "Error: Tool timed out."
             return "Error: tool execution failed."
         finally:
+            self.last_status.set(status)
             try:
                 self._audit.append(tool=known_name, args=audit_args, status=status, confirmed=confirmed, call_id=call_id)
             except Exception:

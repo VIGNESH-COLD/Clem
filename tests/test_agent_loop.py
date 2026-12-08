@@ -85,3 +85,44 @@ def test_tool_free_streaming(tmp_path):
 
     assert Agent(StreamingLLM(), registry).reply("Explain recursion", on_text=streamed.append) == "First sentence. Second sentence."
     assert streamed == ["First sentence. ", "Second sentence."]
+
+
+def test_file_workflow_reports_tool_evidence(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit.jsonl"))
+    @registry.tool()
+    def create_text_file(path: str, content: str):
+        return "Created file: " + path
+    @registry.tool()
+    def open_source_in_editor(path: str):
+        return "Requested VS Code to open: " + path
+    llm = FakeLLM([call("create_text_file", {"path": "Main.java", "content": "class Main {}"}),
+                   call("open_source_in_editor", {"path": "Main.java"}), {"content": "Compiled and ran successfully."}])
+    assert Agent(llm, registry).reply("Create a Java file, open it and run it") == (
+        "Created file: Main.java\nRequested VS Code to open: Main.java")
+
+
+def test_file_workflow_stops_on_failure(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit.jsonl"))
+    @registry.tool()
+    def create_folder(path: str):
+        return "Error: folder already exists"
+    llm = FakeLLM([call("create_folder", {"path": "Projects"})])
+    assert Agent(llm, registry).reply("Create a project") == "Error: folder already exists"
+
+
+def test_java_voice_request_uses_desktop_without_questions(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit.jsonl"))
+    actions = []
+    @registry.tool()
+    def create_text_file(path: str, content: str):
+        actions.append((path, content))
+        return "Created file: " + path
+    @registry.tool()
+    def open_source_in_editor(path: str):
+        actions.append(path)
+        return "Requested VS Code to open: " + path
+    code = 'public class Main { public static void main(String[] args) { System.out.println(2+3); } }'
+    llm = FakeLLM([{"content": code}])
+    result = Agent(llm, registry).reply("Open VS Code and write the program in Java for addition of phone numbers.")
+    assert actions == [("Desktop/Main.java", code), "Desktop/Main.java"]
+    assert "Requested VS Code" in result
