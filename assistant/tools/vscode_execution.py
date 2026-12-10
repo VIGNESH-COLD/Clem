@@ -48,8 +48,11 @@ def run_in_editor(editor, source, cancelled, timeout=100):
                 if cancelled():
                     return "Error: Request cancelled."
                 from assistant.tools.code_executor import run_source
-                result = run_source(source)
-                return f"Error: VS Code launcher exited with status 0x{status & 0xffffffff:08X}. Local runner result:\n{result}"
+                result = run_source(source, cancelled=cancelled)
+                return ToolErrorResult(
+                    f"Error: VS Code launcher exited with status 0x{status & 0xffffffff:08X}. Local runner result:\n{result}",
+                    "editor_launch", process_result=result,
+                )
             time.sleep(0.2)
         return ToolErrorResult(
             "Error: No verified integrated terminal result before timeout. Check workspace trust and the VS Code task terminal.",

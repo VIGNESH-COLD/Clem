@@ -36,3 +36,13 @@ def test_diagnostics_missing(monkeypatch):
     report = diagnostics.environment_report(SimpleNamespace(apps={}))
     assert report["tools"]["gcc"]["installed"] is False
     assert report["tools"]["python"]["installed"] is True
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object required")
+def test_cancel_running_process(tmp_path):
+    from concurrent.futures import CancelledError
+    marker = tmp_path / "started"
+    with pytest.raises(CancelledError):
+        run_bounded([sys.executable, "-c",
+                     "import pathlib,sys,time; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)", str(marker)],
+                    cwd=tmp_path, env=os.environ, timeout=10, cancelled=marker.exists)
+    assert marker.is_file()

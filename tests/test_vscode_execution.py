@@ -31,7 +31,9 @@ def test_launcher_crash_reports_windows_status(tmp_path, monkeypatch):
     runner = Mock(return_value="30")
     monkeypatch.setattr("assistant.tools.code_executor.run_source", runner)
     monkeypatch.setattr(bridge.subprocess, "Popen", lambda args: launcher)
-    result = bridge.run_in_editor("Code.exe", source, lambda: False)
+    cancelled = Mock(return_value=False)
+    result = bridge.run_in_editor("Code.exe", source, cancelled)
+    assert result.category == "editor_launch" and result.process_result == "30"
     assert "0x80000003" in result
     assert result.endswith("30")
-    runner.assert_called_once_with(source)
+    runner.assert_called_once_with(source, cancelled=cancelled)

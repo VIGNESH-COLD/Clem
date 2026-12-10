@@ -1,6 +1,7 @@
 """Compile and run a user-selected local source file after confirmation."""
 import json
 import os
+from concurrent.futures import CancelledError
 from pathlib import Path
 import re
 import shutil
@@ -19,7 +20,7 @@ def _downloaded(path):
     return bool(re.search(r"^ZoneId=[34]\s*$", zone, re.M | re.I))
 
 
-def run_source(source, *, check_project_input=None):
+def run_source(source, *, check_project_input=None, cancelled=None):
     source = Path(source).resolve(strict=True)
     inputs = [source]
     if check_project_input is not None:
@@ -64,7 +65,9 @@ def run_source(source, *, check_project_input=None):
             if not executable:
                 return ToolErrorResult("Error: Missing runtime or compiler: " + argv[0], "missing_resource")
             try:
-                result = run_bounded([executable, *argv[1:]], cwd=source.parent, env=env, timeout=30)
+                result = run_bounded([executable, *argv[1:]], cwd=source.parent, env=env, timeout=30, cancelled=cancelled)
+            except CancelledError as error:
+                return ToolErrorResult("Error: Source execution cancelled.", "cancellation", error)
             except subprocess.TimeoutExpired as error:
                 return ToolErrorResult("Error: Process timed out.", "timeout", error)
             except Exception as error:
@@ -91,7 +94,7 @@ def register_code_tools(registry):
     @registry.tool(explicit_only=True, risk="confirm", path_args=("path",), desktop_args=("path",))
     def run_local_source(path: str) -> str:
         """Compile and run the selected file with the user's Windows permissions."""
-        return run_source(path)
+        return run_source(path, cancelled=registry.cancellation.get())
 
     @registry.tool(explicit_only=True, risk="confirm", path_args=("path",), desktop_args=("path",))
     def run_java_project(path: str) -> str:
@@ -103,4 +106,4 @@ def register_code_tools(registry):
         def check_input(source):
             registry.resolve_tool_path("run_java_project", "path", str(source))
 
-        return run_source(entry, check_project_input=check_input)
+        return run_source(entry, check_project_input=check_input, cancelled=registry.cancellation.get())

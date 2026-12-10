@@ -19,14 +19,22 @@ class TaskFailure:
 
 OBSERVATIONS = frozenset({
     "inspect_app", "list_app_windows", "list_running_apps", "list_available_apps",
+    "list_installed_apps", "list_launched_apps", "monitor_app", "inspect_vscode_terminal",
     "list_folder", "find_files", "read_text_file", "environment_diagnostics",
 })
 SOURCE_EXECUTION_TOOLS = frozenset({"run_local_source", "run_java_project", "run_editor_source"})
 
 
+def is_observation(action):
+    return action.tool in OBSERVATIONS or (
+        action.tool == "browse_page" and action.args.get("action") == "read"
+    )
+
+
 def process_rows(result):
     try:
-        rows = json.loads(result.removeprefix("Error: "))
+        payload = getattr(result, "process_result", None) or result
+        rows = json.loads(payload.removeprefix("Error: "))
         if isinstance(rows, list) and rows and all(
             isinstance(row, dict) and type(row.get("exit_code")) is int
             and isinstance(row.get("stdout"), str) and isinstance(row.get("stderr"), str)
@@ -79,7 +87,7 @@ def classify(action, message, exception=None, *, status=None, category=None, res
                 category = "uncertain"
     recoverable = (
         isinstance(exception, MissingParentError) and category == "dependency"
-        or action.tool in OBSERVATIONS and category in {"timeout", "missing_resource", "network", "execution"}
-        or action.tool in SOURCE_EXECUTION_TOOLS and category in {"compilation", "incorrect_output"}
+        or is_observation(action) and category in {"timeout", "missing_resource", "network", "execution", "application_state"}
+        or action.tool in SOURCE_EXECUTION_TOOLS and category in {"compilation", "incorrect_output", "runtime"}
     )
     return TaskFailure(category, action.tool, action.id, message, recoverable, exception, rows)

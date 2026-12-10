@@ -3,14 +3,18 @@
 Job Objects constrain process lifetime and memory, not filesystem permissions.
 """
 import subprocess
+from concurrent.futures import CancelledError
+from time import monotonic
 
 
-def run_bounded(argv, *, cwd, env, timeout=30):
+def run_bounded(argv, *, cwd, env, timeout=30, cancelled=None):
     import psutil
     import win32api
     import win32con
     import win32job
 
+    if cancelled and cancelled():
+        raise CancelledError()
     job = win32job.CreateJobObject(None, "")
     process = None
     try:
@@ -30,8 +34,20 @@ def run_bounded(argv, *, cwd, env, timeout=30):
             handle.Close()
         psutil.Process(process.pid).resume()
         try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+            deadline = monotonic() + timeout
+            while True:
+                if cancelled and cancelled():
+                    raise CancelledError()
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                try:
+                    stdout, stderr = process.communicate(timeout=min(remaining, 0.2) if cancelled else remaining)
+                    break
+                except subprocess.TimeoutExpired:
+                    if monotonic() >= deadline:
+                        raise
+        except (subprocess.TimeoutExpired, CancelledError):
             win32job.TerminateJobObject(job, 1)
             process.communicate()
             raise

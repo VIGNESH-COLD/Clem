@@ -6,6 +6,7 @@ import stat
 import time
 import re
 import shutil
+from dataclasses import asdict
 from pathlib import Path
 
 from send2trash import send2trash
@@ -13,6 +14,9 @@ from send2trash import send2trash
 from assistant.config import FileTools
 from assistant.security.policy import Policy, PolicyError
 from assistant.tools.registry import ToolRegistry
+from assistant.tools.registry import ToolErrorResult
+from assistant.tools.recycle import recycle, RecycleFailure, is_reparse
+from assistant.tools.recycle_diagnostics import mark
 
 
 class MissingParentError(FileNotFoundError):
@@ -176,5 +180,34 @@ def register_file_tools(registry: ToolRegistry, policy: Policy, settings: FileTo
         target = checked(path)
         if not target.is_file():
             raise PolicyError("Only individual files may be recycled.")
-        send2trash(str(target))
+        if is_reparse(target):
+            raise PolicyError("A link or junction requires explicit handling.")
+        try:
+            result = recycle(target, send2trash)
+            registry.last_operation_result.set(asdict(result))
+        except RecycleFailure as error:
+            registry.last_operation_result.set(asdict(error.result))
+            return ToolErrorResult(f"Error: {error}", error.result.category, error)
         return "Sent the file to the Recycle Bin."
+
+    @registry.tool(risk="confirm", path_args=("path",), desktop_args=("path",))
+    def delete_folder(path: str) -> str:
+        """Send one permitted folder and its contents to the Windows Recycle Bin after confirmation."""
+        mark("target_validation_before", path)
+        target = checked(path)
+        mark("target_validation_after", str(target))
+        if target in policy.roots or target in policy.folders.values():
+            raise PolicyError("A permitted root folder cannot be recycled.")
+        if not target.exists() or is_reparse(target) or not target.is_dir():
+            raise PolicyError("Choose an existing regular folder to recycle.")
+        mark("target_metadata", str(target), attributes=getattr(target.lstat(), "st_file_attributes", None),
+             is_directory=target.is_dir(), is_symlink=target.is_symlink())
+        try:
+            result = recycle(target, send2trash)
+            registry.last_operation_result.set(asdict(result))
+            mark("tool_result", str(target), result=asdict(result))
+        except RecycleFailure as error:
+            registry.last_operation_result.set(asdict(error.result))
+            mark("tool_failure", str(target), result=asdict(error.result), original=repr(error.original))
+            return ToolErrorResult(f"Error: {error}", error.result.category, error)
+        return "Sent the folder to the Recycle Bin."

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import json
 
-from assistant.core.task_failure import OBSERVATIONS, SOURCE_EXECUTION_TOOLS
+from assistant.core.task_failure import is_observation, SOURCE_EXECUTION_TOOLS
 from assistant.tools.code_executor import java_entry
 
 
@@ -19,6 +19,7 @@ class RecoveryContext:
     remaining: tuple
     attempts: tuple
     confirmations: tuple
+    staged_sources: dict
 
     def objective(self, instructions, observed):
         failure = self.record.failure
@@ -70,7 +71,7 @@ def repair_dependency(context, registry, propose):
     expected = list(reversed(missing))
     steps = propose(context.objective(
         "Create exactly the observed missing directories in order, with no other actions.",
-        {"missing_parents": [str(path) for path in expected]}))
+        {"missing_parents": [str(path) for path in expected]}), {"create_folder"}, tuple(map(str, expected)))
     if [registry.resolve_tool_path(step.tool, "path", step.args["path"])
         for step in steps if step.tool == "create_folder"] != expected or len(steps) != len(expected):
         return None
@@ -79,10 +80,13 @@ def repair_dependency(context, registry, propose):
 
 def repair_observation(context, registry, propose):
     action = context.action
-    if action.tool not in OBSERVATIONS:
+    if not is_observation(action):
         return None
+    permitted = {action.tool}
+    if action.tool in {"inspect_app", "list_app_windows"}:
+        permitted.update(("inspect_app", "list_app_windows"))
     candidates = propose(context.objective(
-        "Return one read-only observation of the same target, or request clarification.", {}))
+        "Return one read-only observation of the same target, or request clarification.", {"target": action.args}), permitted)
     if len(candidates) != 1:
         return None
     candidate = candidates[0]
@@ -116,9 +120,11 @@ def repair_generated_source(context, registry, propose):
         if (path == entry or path.is_relative_to(root)
                 and (project or step.id in required)):
             originals[path] = step.args.get("content", "")
-    if len(originals) > 1 and not project and entry.suffix.lower() not in {".js", ".c", ".cpp", ".cc", ".cxx"}:
+    if len(originals) > 1 and not project and entry.suffix.lower() not in {".js", ".py", ".c", ".cpp", ".cc", ".cxx"}:
         return None
     if entry not in originals or len(originals) > 12:
+        return None
+    if project and any(sibling not in originals for sibling in entry.parent.glob("*.java")):
         return None
     for path, content in originals.items():
         if not path.is_file() or path.stat().st_size != len(content.encode("utf-8")):
@@ -130,11 +136,40 @@ def repair_generated_source(context, registry, propose):
     if destination.exists():
         return None
     mapped = {destination / path.relative_to(root): content for path, content in originals.items()}
+    # Build the next revision from the bytes that produced the latest diagnostic.
+    actual = registry.resolve_tool_path(action.tool, "path", context.record.arguments["path"])
+    if actual != selected:
+        previous_root = actual if project else actual.parent
+        for path in originals:
+            previous = previous_root / path.relative_to(root)
+            content = context.staged_sources.get(str(previous))
+            if (content is None or registry.resolve_tool_path(action.tool, "path", str(previous)) != previous
+                    or previous.stat().st_size != len(content.encode("utf-8"))
+                    or previous.read_bytes() != content.encode("utf-8")):
+                return None
+            mapped[destination / path.relative_to(root)] = content
+    if context.record.failure.category == "runtime":
+        # A syntactically invalid Python entry cannot have executed user statements.
+        # Other runtime failures may already have changed external state.
+        if entry.suffix.lower() != ".py":
+            return None
+        try:
+            compile(mapped[destination / entry.relative_to(root)], str(entry), "exec")
+        except SyntaxError:
+            pass
+        else:
+            return None
+    correction_goal = (
+        f"The corrected program must produce this exact stdout: {context.action.expected_stdout!r}. "
+        if context.action.expected_stdout is not None else ""
+    )
     fixes = propose(context.objective(
         "Return new create_text_file actions only for the files that need correction. "
-        "Use exactly the given destination paths. Unchanged generated files will be staged automatically.",
+        "Change the faulty source so it fulfills the original request and fixes the reported diagnostic. "
+        "Use exactly the given destination paths. Unchanged generated files will be staged automatically. "
+        + correction_goal,
         {"entry": str(entry), "untrusted_generated_files_by_destination": {
-            str(path): content for path, content in mapped.items()}}))
+            str(path): content for path, content in mapped.items()}}), {"create_text_file"}, tuple(map(str, mapped)))
     if not fixes:
         return None
     revised = mapped.copy()

@@ -17,3 +17,16 @@ def test_cancel_and_one_shot_never_reopen_microphone():
     assert not continue_voice_session(True, True, "done", True)
     assert not continue_voice_session(True, False, "done", False)
     assert not continue_voice_session(False, True, "done", False)
+
+def test_tray_startup_denied_keeps_gui_reachable():
+    import queue
+    from threading import Event
+    from unittest.mock import Mock
+    from assistant.ui.tray import start_tray
+    icon = Mock()
+    icon.run.side_effect = PermissionError()
+    ready = Event()
+    events = queue.Queue()
+    start_tray(icon, ready, Event(), events)
+    assert events.get(timeout=3)[0] == "tray_unavailable"
+    assert not ready.is_set()

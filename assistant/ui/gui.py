@@ -28,6 +28,8 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
     wake_cancel = threading.Event()
     wake_thread = None
     tray = None
+    tray_ready = threading.Event()
+    tray_closing = threading.Event()
     microphone = recognizer = None
 
     history = tk.Text(root, height=8, wrap="word", state="disabled")
@@ -212,7 +214,7 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
         wake_thread.start()
 
     def hide():
-        if tray is not None:
+        if tray_ready.is_set():
             root.withdraw()
         else:
             root.iconify()
@@ -224,7 +226,11 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
                 kind, data = events.get_nowait()
             except queue.Empty:
                 break
-            if kind == "confirm":
+            if kind == "tray_unavailable":
+                if root.state() == "withdrawn":
+                    root.deiconify()
+                status.set("Notification area unavailable. Background mode minimizes to the taskbar.")
+            elif kind == "confirm":
                 tool, args, response = data
                 if not stop.is_set():
                     root.deiconify()
@@ -305,9 +311,9 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
     root.protocol("WM_DELETE_WINDOW", close)
     agent.registry._confirm = confirm
     try:
-        from assistant.ui.tray import create_tray
+        from assistant.ui.tray import create_tray, start_tray
         tray = create_tray(name, events)
-        tray.run_detached()
+        start_tray(tray, tray_ready, tray_closing, events)
     except Exception:
         tray = None
     root.after(50, poll)
@@ -327,7 +333,8 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
         wake_cancel.set()
         if wake_thread is not None:
             wake_thread.join(timeout=2)
-        if tray is not None:
+        tray_closing.set()
+        if tray_ready.is_set():
             tray.stop()
         if handle is not None:
             keyboard.remove_hotkey(handle)

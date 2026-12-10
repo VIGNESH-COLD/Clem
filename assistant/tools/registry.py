@@ -20,8 +20,10 @@ logger = logging.getLogger("clem")
 class ToolErrorResult(str):
     """An error with a typed category and the existing display representation."""
 
-    def __new__(cls, message: str, category: str, exception: Exception | None = None):
+    def __new__(cls, message: str, category: str, exception: Exception | None = None,
+                *, process_result: str | None = None):
         value = super().__new__(cls, message)
+        value.process_result = process_result
         value.category = category
         value.exception = exception
         return value
@@ -32,6 +34,7 @@ class ToolCall:
     name: str
     status: str = "running"
     result: str = ""
+    detail: str = ""
 
 
 @dataclass
@@ -53,6 +56,7 @@ class ToolRegistry:
         self.last_exception = ContextVar("tool_exception", default=None)
         self.last_status = ContextVar("tool_status", default=None)
         self.last_arguments = ContextVar("tool_arguments", default=None)
+        self.last_operation_result = ContextVar("tool_operation_result", default=None)
         self.execution = ContextVar("request_execution", default=None)
         self.progress = ContextVar("request_progress", default=None)
         self.configure_security(policy=policy, confirm=confirm, audit=audit)
@@ -136,7 +140,8 @@ class ToolRegistry:
                 value = getattr(validated, key)
                 if value is not None:
                     default = "desktop" if key in self._desktop_args[name] else None
-                    self._policy.resolve_path(value, default_folder=default)
+                    self._policy.resolve_path(value, default_folder=default,
+                                              reject_reparse=name in {"delete_file", "delete_folder"})
             for key in app_args:
                 self._policy.resolve_app(getattr(validated, key))
 
@@ -144,7 +149,8 @@ class ToolRegistry:
         if self._policy is None or key not in self._tools[name][3]:
             raise PolicyError("Tool path is not policy-checked.")
         default = "desktop" if key in self._desktop_args[name] else None
-        return self._policy.resolve_path(value, default_folder=default)
+        return self._policy.resolve_path(value, default_folder=default,
+                                         reject_reparse=name in {"delete_file", "delete_folder"})
 
     def available_app_names(self) -> set[str]:
         return set(self._policy.apps) if self._policy is not None else set()
@@ -167,7 +173,8 @@ class ToolRegistry:
         if progress:
             progress(f"Running {call.name}")
         call.result = self._execute(name, args)
-        call.status = "failed" if call.result.startswith("Error:") else "completed"
+        call.detail = self.last_status.get() or ""
+        call.status = "completed" if call.detail == "success" else "failed"
         if call.status == "completed" and call.name in self._tools:
             _, _, _, path_args, app_args = self._tools[call.name]
             for key in (*path_args, *app_args):
@@ -183,6 +190,7 @@ class ToolRegistry:
         status = "error"
         self.last_exception.set(None)
         self.last_arguments.set(None)
+        self.last_operation_result.set(None)
         confirmed = False
         call_id = uuid4().hex
         is_known = isinstance(name, str) and name in self._tools
@@ -213,10 +221,17 @@ class ToolRegistry:
             if self._policy is not None:
                 for key in path_args:
                     if arguments[key] is not None:
+                        if name in {"delete_file", "delete_folder"}:
+                            from assistant.tools.recycle_diagnostics import mark
+                            mark("registry_path_validation_before", arguments[key], argument=key)
                         if key in self._desktop_args[name]:
-                            arguments[key] = str(self._policy.resolve_path(arguments[key], default_folder="desktop"))
+                            arguments[key] = str(self._policy.resolve_path(arguments[key], default_folder="desktop",
+                                reject_reparse=name in {"delete_file", "delete_folder"}))
                         else:
-                            arguments[key] = str(self._policy.resolve_path(arguments[key]))
+                            arguments[key] = str(self._policy.resolve_path(arguments[key],
+                                reject_reparse=name in {"delete_file", "delete_folder"}))
+                        if name in {"delete_file", "delete_folder"}:
+                            mark("registry_path_validation_after", arguments[key], argument=key)
                 for key in app_args:
                     self._policy.resolve_app(arguments[key])
             self.last_arguments.set(arguments.copy())
@@ -226,7 +241,8 @@ class ToolRegistry:
                     return "Error: action not confirmed."
                 confirmed = True
                 for key in path_args:
-                    if arguments[key] is not None and str(self._policy.resolve_path(arguments[key])) != arguments[key]:
+                    if arguments[key] is not None and str(self._policy.resolve_path(arguments[key],
+                            reject_reparse=name in {"delete_file", "delete_folder"})) != arguments[key]:
                         raise PolicyError("Path changed during confirmation.")
             # Durable attempt record before any function runs. If it fails, do not execute.
             if self.cancellation.get()():
@@ -244,6 +260,7 @@ class ToolRegistry:
             if isinstance(outcome, ToolErrorResult):
                 status = "failure:" + outcome.category
                 self.last_exception.set(outcome.exception)
+                return outcome
             return result
         except PolicyError as error:
             self.last_exception.set(error)

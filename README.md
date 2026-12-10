@@ -124,7 +124,7 @@ Try these requests:
 - `List my running apps.`
 - `Open command prompt.`
 
-Supported file tools: `find_files`, `list_folder`, `read_text_file`, `open_file`, `move_file`, `delete_file`. Searches are limited to 20 visible results and a five-second traversal budget. Open, move, recycle, app close and website opening require confirmation. Opening executable/script/shortcut files is refused. Move only handles single files and never overwrites an existing destination; delete uses the Recycle Bin. Test move/delete only on disposable files.
+Supported file tools: `find_files`, `list_folder`, `read_text_file`, `open_file`, `move_file`, `delete_file`, `delete_folder`. Searches are limited to 20 visible results and a five-second traversal budget. Open, move, recycle, app close and website opening require confirmation where configured. Opening executable/script/shortcut files is refused. Move only handles single files and never overwrites an existing destination. File and folder deletion sends the item to the Recycle Bin; permitted root folders cannot be recycled. Simple `open folder thambi`, `delete thambi` (when it is a folder), and `delete folder thambi` commands target the Desktop folder directly. Test move/delete only on disposable items.
 
 App opening uses the configured allowlist. Close requests are graceful and limited to windows associated with processes started by Clem; shell-owned or reused app windows may need to be closed manually. Website opening accepts public HTTP(S) addresses, rejects explicit local/ambiguous addresses, and does not fetch content. Browser DNS resolution and navigation are outside Clem's control; the confirmation displays the requested URL before opening.
 

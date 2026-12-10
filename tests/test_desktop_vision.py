@@ -86,3 +86,15 @@ def test_notepad_input_protects_existing_text(tmp_path, monkeypatch):
     assert agent.reply("Type First line in Notepad") == "Inserted the text in Notepad."
     assert agent.reply("Type Second line in Notepad").startswith("Error:")
     assert value == ["First line"]
+
+def test_visual_input_requires_approval_and_is_hidden_from_planners(tmp_path):
+    from assistant.config import load_config
+    from assistant.security.policy import Policy
+    from assistant.tools.apps import register_app_tools
+    policy = Policy(load_config(), roots=[tmp_path])
+    registry = ToolRegistry(policy=policy, confirm=lambda *_: False, audit=AuditLog(tmp_path / "audit"))
+    register_app_tools(registry, policy)
+    args = dict(name="notepad", hwnd=1, pid=1, bounds=[0, 0, 100, 100], operation="key", value="enter")
+    assert registry.execute("apply_window_input", args) == "Error: action not confirmed."
+    assert "apply_window_input" not in [tool["name"] for tool in registry.planning_schemas()]
+    assert registry.is_explicit_only("apply_window_input")

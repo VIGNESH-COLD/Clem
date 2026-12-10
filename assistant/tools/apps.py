@@ -26,7 +26,92 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             raise PolicyError("Configured application is not installed.")
         return path
 
+    def _matches_pid(pid: int, expected: Path | None, package: str | None, package_root: Path) -> bool:
+        try:
+            image = Path(psutil.Process(pid).exe())
+        except (psutil.Error, OSError):
+            return False
+        relative = image.relative_to(package_root) if image.is_relative_to(package_root) else None
+        packaged = bool(
+            package and relative and relative.parts
+            and relative.parts[0].startswith(package + "_")
+            and relative.parts[0].endswith("__8wekyb3d8bbwe")
+        )
+        return image == expected or packaged
+
+    class _NativeWindow:
+        def __init__(self, hwnd: int, pid: int):
+            self.handle = hwnd
+            self._pid = pid
+
+        def process_id(self) -> int:
+            return self._pid
+
+        def is_visible(self) -> bool:
+            import win32gui
+            return bool(win32gui.IsWindowVisible(self.handle))
+
+        def is_minimized(self) -> bool:
+            import win32gui
+            return bool(win32gui.IsIconic(self.handle))
+
+        def is_maximized(self) -> bool:
+            import win32con
+            import win32gui
+            return win32gui.GetWindowPlacement(self.handle)[1] == win32con.SW_SHOWMAXIMIZED
+
+        def has_focus(self) -> bool:
+            import win32gui
+            return win32gui.GetForegroundWindow() == self.handle
+
+        def _show(self, command: int) -> None:
+            import pywintypes
+            import win32gui
+            try:
+                win32gui.ShowWindow(self.handle, command)
+            except pywintypes.error as error:
+                if getattr(error, "winerror", None) == 5:
+                    raise PolicyError("Windows denied access to the target window (check elevation/UIPI).") from None
+                raise
+
+        def set_focus(self) -> None:
+            import pywintypes
+            import win32con
+            import win32gui
+            if self.is_minimized():
+                self._show(win32con.SW_RESTORE)
+            try:
+                win32gui.SetForegroundWindow(self.handle)
+            except pywintypes.error as error:
+                if getattr(error, "winerror", None) == 5:
+                    raise PolicyError("Windows denied access to focus the target window (check elevation/UIPI).") from None
+
+        def minimize(self) -> None:
+            import win32con
+            self._show(win32con.SW_MINIMIZE)
+
+        def maximize(self) -> None:
+            import win32con
+            self._show(win32con.SW_MAXIMIZE)
+
+        def restore(self) -> None:
+            import win32con
+            self._show(win32con.SW_RESTORE)
+
+        def _uia(self):
+            from pywinauto import Desktop
+            return Desktop(backend="uia").window(handle=self.handle).wrapper_object()
+
+        def descendants(self, **kwargs):
+            return self._uia().descendants(**kwargs)
+
+        def capture_as_image(self):
+            return self._uia().capture_as_image()
+
     def app_windows(name: str):
+        import pywintypes
+        import win32gui
+        import win32process
         from pywinauto import Desktop
 
         key = policy.canonical_app_name(name)
@@ -34,17 +119,77 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         expected = None if value.startswith("shell:") else executable(key)
         package = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}.get(key)
         package_root = Path(os.environ["ProgramFiles"]) / "WindowsApps"
-        for window in Desktop(backend="uia").windows():
+
+        desktop = Desktop(backend="uia")
+        if hasattr(desktop, "window"):
+            matched = []
+            handles: list[int] = []
             try:
-                image = Path(psutil.Process(window.process_id()).exe())
-                relative = image.relative_to(package_root) if image.is_relative_to(package_root) else None
-                packaged = (package and relative and relative.parts and
-                            relative.parts[0].startswith(package + "_") and
-                            relative.parts[0].endswith("__8wekyb3d8bbwe"))
-                if image == expected or packaged:
+                win32gui.EnumWindows(lambda hwnd, _: handles.append(hwnd) or True, None)
+            except pywintypes.error:
+                handles = []
+            for hwnd in handles:
+                try:
+                    if not win32gui.IsWindowVisible(hwnd):
+                        continue
+                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                    if _matches_pid(pid, expected, package, package_root):
+                        matched.append(_NativeWindow(hwnd, pid))
+                        continue
+                    try:
+                        image_name = Path(psutil.Process(pid).exe()).name.casefold()
+                    except (psutil.Error, OSError):
+                        image_name = ""
+                    if image_name == "applicationframehost.exe":
+                        children: list[int] = []
+                        win32gui.EnumChildWindows(hwnd, lambda child, _: children.append(child) or True, None)
+                        for child in children:
+                            _, child_pid = win32process.GetWindowThreadProcessId(child)
+                            if child_pid != pid and _matches_pid(child_pid, expected, package, package_root):
+                                matched.append(_NativeWindow(hwnd, child_pid))
+                                break
+                except (psutil.Error, OSError, pywintypes.error):
+                    continue
+            if matched:
+                yield from matched
+                return
+
+        for window in desktop.windows():
+            try:
+                pid = window.process_id()
+                if _matches_pid(pid, expected, package, package_root):
                     yield window
             except (psutil.Error, OSError):
                 continue
+
+    @registry.tool(explicit_only=True, risk="confirm", app_args=("name",))
+    def apply_window_input(name: str, hwnd: int, pid: int, bounds: list[int], operation: str,
+                           value: str = "", x: int = 0, y: int = 0) -> str:
+        """Apply one approved input to the same visible allowlisted window shown in the screenshot."""
+        import pyautogui as gui
+        import win32gui
+
+        window = next((item for item in app_windows(name) if item.handle == hwnd
+                       and item.process_id() == pid and item.is_visible()), None)
+        if window is None:
+            raise PolicyError("The observed application window is unavailable.")
+        window.set_focus()
+        if registry.cancellation.get()() or win32gui.GetForegroundWindow() != hwnd:
+            raise PolicyError("The observed window could not be focused.")
+        if list(win32gui.GetWindowRect(hwnd)) != bounds:
+            raise PolicyError("The observed window moved or resized.")
+        if operation == "click" and gui.onScreen(x, y):
+            target = win32gui.WindowFromPoint((x, y))
+            if not target or win32gui.GetAncestor(target, 2) != hwnd:
+                raise PolicyError("Click is outside the observed window.")
+            gui.click(x, y)
+        elif operation == "type" and 0 < len(value) <= 1000 and value.isascii() and value.isprintable():
+            gui.write(value)
+        elif operation == "key" and value in {"enter", "tab", "esc", "backspace", "down", "up"}:
+            gui.press(value)
+        else:
+            raise PolicyError("Unsupported desktop input.")
+        return "Input dispatched to the observed window."
 
     def verified_window_action(name, action, check):
         """Retry only the same reversible operation on the same verified window."""
@@ -94,9 +239,23 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             raise PolicyError('Visual check unavailable or cancelled.')
         return verify_visible_image(vision_client, vision_model, image, expected)
 
+    def _has_running_process(name: str) -> bool:
+        key = policy.canonical_app_name(name)
+        value = policy.resolve_app(key)
+        target_name = "calculatorapp.exe" if key == "calculator" else Path(os.path.expandvars(value)).name.casefold()
+        for proc in psutil.process_iter(["name"]):
+            try:
+                if (proc.info.get("name") or "").casefold() == target_name:
+                    return True
+            except psutil.Error:
+                continue
+        return False
+
     @registry.tool(app_args=("name",))
     def open_app(name: str) -> str:
         """Open an installed allowlisted application by friendly name. Use list_available_apps to see supported names. No arguments are accepted."""
+        from time import monotonic, sleep
+
         name = policy.canonical_app_name(name)
         if any(tracked_processes(name)):
             windows = list(app_windows(name))
@@ -109,16 +268,44 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         if value.startswith("shell:AppsFolder\\"):
             os.startfile(value)
             launched.setdefault(name, [])
-        else:
-            process = subprocess.Popen([str(executable(name))], shell=False)
-            launches = launched.setdefault(name, [])
-            try:
-                created = psutil.Process(process.pid).create_time()
-                launches.append((process.pid, created))
-                launch_handles[(process.pid, created)] = process
-            except psutil.Error:
-                pass
-        return f"Opened {name.strip().casefold()}."
+            deadline = monotonic() + 3.0
+            while monotonic() < deadline:
+                if registry.cancellation.get()():
+                    return "Error: Request cancelled."
+                if any(w.is_visible() for w in app_windows(name)) or _has_running_process(name):
+                    return f"Opened {name.strip().casefold()}."
+                sleep(0.05)
+            return f"Error: {name} did not open a visible window or running process."
+
+        process = subprocess.Popen([str(executable(name))], shell=False)
+        if getattr(process, "pid", 0) <= 0 and not hasattr(process, "poll"):
+            launched.setdefault(name, [])
+            return f"Opened {name.strip().casefold()}."
+
+        launches = launched.setdefault(name, [])
+        try:
+            created = psutil.Process(process.pid).create_time()
+            launches.append((process.pid, created))
+            launch_handles[(process.pid, created)] = process
+        except psutil.Error:
+            pass
+
+        deadline = monotonic() + 3.0
+        while True:
+            if registry.cancellation.get()():
+                return "Error: Request cancelled."
+            exit_code = process.poll() if hasattr(process, "poll") else None
+            if exit_code not in (None, 0):
+                return f"Error: {name} exited with status 0x{exit_code & 0xffffffff:08X}."
+            if any(w.is_visible() for w in app_windows(name)):
+                return f"Opened {name.strip().casefold()}."
+            if exit_code is None and monotonic() >= deadline:
+                return f"Opened {name.strip().casefold()}."
+            if exit_code == 0 and _has_running_process(name):
+                return f"Opened {name.strip().casefold()}."
+            if monotonic() >= deadline:
+                return f"Error: {name} exited without opening a visible window or running process."
+            sleep(0.05)
 
     def tracked_processes(name):
         for pid, created in tuple(launched.get(policy.canonical_app_name(name), ())):

@@ -34,8 +34,25 @@ class Memory:
         return 'Forgot that fact.' if changed else 'No exact matching fact. Use recall to see saved facts.'
 
     def matching(self, question: str) -> list[str]:
-        words = set(re.findall(r'\w+', question.casefold())) - {'what', 'when', 'where', 'who', 'is', 'are', 'my', 'the', 'a', 'do', 'i', 'you', 'know', 'about', 'me', 'did', 'tell', 'please'}
-        return [fact for fact in self.facts() if words & set(re.findall(r'\w+', fact.casefold()))][:5]
+        stopwords = {
+            'what', 'when', 'where', 'who', 'which', 'is', 'are', 'was', 'were',
+            'my', 'the', 'a', 'an', 'do', 'did', 'i', 'you', 'your', 'me',
+            'know', 'about', 'tell', 'please', 'recall', 'remember', 'memory',
+            'memories', 'fact', 'facts', 'saved', 'stored', 'clem', 'for', 'of',
+            'in', 'on', 'to', 'at', 'from', 'that', 'this', 'with',
+        }
+        words = set(re.findall(r'\w+', question.casefold())) - stopwords
+        if not words:
+            return []
+        scored = []
+        for fact in self.facts():
+            overlap = len(words & set(re.findall(r'\w+', fact.casefold())))
+            if overlap:
+                scored.append((overlap, fact))
+        if not scored:
+            return []
+        best = max(score for score, _ in scored)
+        return [fact for score, fact in scored if score == best][:5]
 
 
 def register_memory_tools(registry, memory: Memory) -> None:

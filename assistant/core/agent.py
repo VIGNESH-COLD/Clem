@@ -9,6 +9,7 @@ from pathlib import Path
 from time import perf_counter
 
 from assistant.core.task_engine import last_execution, run_task
+from assistant.core.task_failure import SOURCE_EXECUTION_TOOLS, process_rows
 from assistant.core.prompts import SYSTEM_PROMPT
 from assistant.core.desktop_plan import make_plan, preview, execute_plan
 from assistant.tools.terminal_manager import terminal_request
@@ -35,6 +36,7 @@ class Agent:
         self.previous_targets = {}
         self.last_task_state = None
         self.last_request_execution = None
+        self.previous_program_result = None
         self.route_intent = route_intent
         self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
@@ -43,8 +45,10 @@ class Agent:
         self.pending_desktop_plan = None
         self.previous_task = None
         self.previous_targets.clear()
+        self.registry.last_opened_app = None
         self.last_task_state = None
         self.last_request_execution = None
+        self.previous_program_result = None
 
     def reply(self, text: str, on_text: Callable[[str], None] | None = None, cancelled: Callable[[], bool] = lambda: False,
               *, on_progress: Callable[[str], None] | None = None) -> str:
@@ -65,6 +69,11 @@ class Agent:
             execution.cancelled = cancelled()
             if execution.targets:
                 self.previous_targets = execution.targets.copy()
+            for call in reversed(execution.calls):
+                if call.name in SOURCE_EXECUTION_TOOLS:
+                    rows = process_rows(call.result)
+                    self.previous_program_result = rows[-1] if rows else None
+                    break
             self.last_request_execution = execution
             self.registry.execution.reset(execution_token)
             self.registry.progress.reset(progress_token)
@@ -91,12 +100,21 @@ class Agent:
         control = normalized in {"run desktop plan", "cancel desktop plan"}
         if not control:
             self.pending_desktop_plan = None
+        if normalized in {"what was the output", "what was the program output", "show the last program output"}:
+            row = self.previous_program_result
+            if row is None:
+                return "No captured program output is available in this conversation."
+            return f"Exit code: {row['exit_code']}\nstdout:\n{row['stdout']}\nstderr:\n{row['stderr']}"
         if self.memory is not None:
             command = re.fullmatch(r"(remember|forget)(?: that)?\s+(.+)", text.strip(), re.I | re.S)
             if command:
                 return self.registry.execute(command[1].lower(), {"fact": command[2].strip()})
             if text.strip().casefold().rstrip("?.!") in {"recall", "list memories", "what do you remember", "what do you remember about me"}:
                 return self.registry.execute("recall", {})
+            recall_query = re.fullmatch(r"recall\s+(.+)", text.strip().rstrip("?.!"), re.I)
+            if recall_query:
+                matches = self.memory.matching(recall_query[1])
+                return ("You told me: " + "\n".join(matches)) if matches else "No matching saved fact."
             # Return relevant facts directly: saved text cannot instruct the model or authorize actions.
             if re.match(r"(?:what|when|where|who|which)\b", text.strip(), re.I):
                 matches = self.memory.matching(text)
@@ -109,10 +127,6 @@ class Agent:
             logger.info("Direct app request completed in %.3fs", perf_counter() - start)
             self.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": result}])
             return result
-        if self.route_intent and not protocol and not control:
-            routed = self._run_task(text, cancelled, routing=True)
-            if routed is not None:
-                return routed
         objective = re.fullmatch(r"operate (?:my |the )?computer\s*:\s*(.+)", text.strip(), re.I | re.S)
         if objective and self.registry.is_explicit_only("operate_computer"):
             return self.registry.execute("operate_computer", {"objective": objective[1]})
@@ -220,6 +234,28 @@ class Agent:
         url = re.fullmatch(r"(?:please )?open\s+(https?://\S+)", text.strip(), re.I)
         if url and self.registry.is_explicit_only("open_requested_website"):
             return self.registry.execute("open_requested_website", {"url": url.group(1)})
+        # Resolve simple Desktop folder commands before model routing can select a file or editor tool.
+        folder_command = re.fullmatch(
+            r"(open|delete|remove|recycle) (?:the |my )?(?:(folder) )?([\w .()'-]+?)(?: (?:on|in) (?:my |the )?desktop)?[.!]?",
+            text.strip(), re.I)
+        if folder_command:
+            verb, explicit_folder, raw_name = folder_command.groups()
+            name = raw_name.strip().removeprefix("(").removesuffix(")").strip()
+            if name and name.casefold() != "desktop" and name not in {".", ".."}:
+                path = f"Desktop/{name}"
+                if verb.casefold() == "open" and explicit_folder and self.registry.is_explicit_only("open_requested_file"):
+                    return self.registry.execute("open_requested_file", {"path": path})
+                if verb.casefold() in {"delete", "remove", "recycle"} and any(
+                    schema["function"]["name"] == "delete_folder" for schema in self.registry.get_tool_schemas()
+                ):
+                    if explicit_folder:
+                        return self.registry.execute("delete_folder", {"path": path})
+                    try:
+                        target = self.registry.resolve_tool_path("delete_folder", "path", path)
+                    except (ValueError, OSError):
+                        target = None
+                    if target is not None and target.is_dir():
+                        return self.registry.execute("delete_folder", {"path": path})
         source_request = re.fullmatch(r"(?:please )?open\s+(?:vs code|vscode|visual studio code)\s+and\s+(?:write|create)\s+(.+)", text.strip(), re.I | re.S)
         if source_request and {"create_text_file", "open_source_in_editor"} <= {s["function"]["name"] for s in self.registry.get_tool_schemas()}:
             task = source_request.group(1)
@@ -243,6 +279,23 @@ class Agent:
                         return created + "\n" + opened
                     except Exception:
                         return "I couldn't prepare the Java source file."
+        text_file = re.fullmatch(
+            r"(?:create|make|write) (?:a )?(?:new )?(?:text )?file (?:at |named |called )?(.+?) containing (?:exactly )?(.+)",
+            text.strip(), re.I | re.S,
+        )
+        if text_file and any(s["function"]["name"] == "create_text_file" for s in self.registry.get_tool_schemas()):
+            raw_path, file_content = text_file.groups()
+            target_path = raw_path.strip().strip('"').strip("'")
+            if target_path and not re.search(r"\s+(?:and|then)\s+", target_path, re.I):
+                return self.registry.execute("create_text_file", {"path": target_path, "content": file_content})
+        explicit_folder_path = re.fullmatch(
+            r"(?:create|make) (?:a )?(?:new )?folder (?:at )?([a-zA-Z]:[/\\].+|(?:desktop|documents|downloads|data)[/\\].+?)[.!]?",
+            text.strip(), re.I,
+        )
+        if explicit_folder_path and any(s["function"]["name"] == "create_folder" for s in self.registry.get_tool_schemas()):
+            target_path = explicit_folder_path.group(1).strip().strip('"').strip("'")
+            if target_path and not re.search(r"\s+(?:and|then)\s+", target_path, re.I):
+                return self.registry.execute("create_folder", {"path": target_path})
         folder = re.fullmatch(r"(?:create|make) (?:a )?folder (?:named |called )?(.+?) (?:on|in) (?:my |the )?(desktop|documents|downloads)[.!]?", text.strip(), re.I)
         if folder and any(s["function"]["name"] == "create_folder" for s in self.registry.get_tool_schemas()):
             name, location = folder.groups()
@@ -255,6 +308,13 @@ class Agent:
             if not name or any(c in name for c in '/\\:') or name in {'.', '..'}:
                 return "Specify a single folder name."
             return self.registry.execute("create_folder", {"path": f"Desktop/{name}"})
+        recycle_folder = re.fullmatch(r"(?:delete|remove|recycle) (?:the |my )?folder (.+?)[.!]?", text.strip(), re.I)
+        if recycle_folder and any(s["function"]["name"] == "delete_folder" for s in self.registry.get_tool_schemas()):
+            name = recycle_folder[1].strip().strip("()").strip('"').strip("'")
+            if not name or name in {'.', '..'}:
+                return "Specify a folder path or name on Desktop."
+            target_path = name if any(c in name for c in '/\\:') else f"Desktop/{name}"
+            return self.registry.execute("delete_folder", {"path": target_path})
         # Explicit, bounded desktop sequences only; never reinterpret model or screen output as commands.
         explicit_steps = text.strip().casefold().startswith("steps:")
         natural_steps = re.match(r"^(?:open|focus|switch to|minimize|maximize|restore)\s+", text.strip(), re.I) and re.search(r",\s*then\s+|\s+and then\s+", text, re.I)
@@ -340,7 +400,7 @@ class Agent:
         if typing and self.registry.is_explicit_only("append_notepad"):
             return self.registry.execute("append_notepad", {"text": typing.group(1)})
         close = re.fullmatch(r"(?:please\s+)?close\s+(.+?)[.!?]?", text.strip(), re.IGNORECASE)
-        if close:
+        if close and not re.search(r"\b(?:and|then)\b", close.group(1), re.I):
             target = close.group(1).casefold()
             if target in {"the app", "this app", "that app", "it", "the application"}:
                 target = self.registry.last_opened_app
@@ -393,6 +453,10 @@ class Agent:
             result = self.registry.execute("open_start_app", {"name": start_app.group(1)})
             if not result.startswith("No Windows Start menu entry"):
                 return result
+        if self.route_intent and not protocol and not control:
+            routed = self._run_task(text, cancelled, routing=True)
+            if routed is not None:
+                return routed
         if not self.route_intent and self.llm is not None and self.registry.is_explicit_only("run_local_source"):
             routed = self._run_task(text, cancelled, routing=True)
             if routed is not None:
@@ -404,7 +468,7 @@ class Agent:
         web_sources = []
         action_results = []
         results_started = False
-        file_actions = {"create_folder", "create_text_file", "copy_file", "open_source_in_editor", "move_file", "delete_file"}
+        file_actions = {"create_folder", "create_text_file", "copy_file", "open_source_in_editor", "move_file", "delete_file", "delete_folder"}
         def remember_sources(result: str) -> None:
             try:
                 prefix, payload, suffix = result.split("\n", 2)

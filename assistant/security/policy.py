@@ -61,7 +61,8 @@ class Policy:
             if normalized in self.denied_components or any(fnmatch.fnmatchcase(normalized, pattern) for pattern in self.denied_patterns):
                 raise PolicyError("Path is denied by security policy.")
 
-    def resolve_path(self, value: str | Path, *, default_folder: str | None = None) -> Path:
+    def resolve_path(self, value: str | Path, *, default_folder: str | None = None,
+                     reject_reparse: bool = False) -> Path:
         """Reject traversal, remote paths, alternate streams and resolved escapes."""
         raw = str(value)
         alias = raw.casefold().strip()
@@ -82,6 +83,15 @@ class Policy:
                 raise PolicyError("Drive-relative paths are not permitted.")
             path = self.folders.get(default_folder, PROJECT_ROOT) / path
         self._check_components(path)
+        if reject_reparse:
+            import stat
+            for component in (path, *path.parents):
+                try:
+                    attributes = getattr(component.lstat(), "st_file_attributes", 0)
+                    if component.is_symlink() or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        raise PolicyError(f"Link or junction requires explicit handling: {component}")
+                except FileNotFoundError:
+                    continue
         try:
             resolved = path.resolve()
         except (OSError, RuntimeError, ValueError):

@@ -144,8 +144,54 @@ def test_confirmed_move_and_recycle(setup_files, monkeypatch):
     assert registry.execute("move_file", {"source": str(source), "destination": str(target)}) == "Moved the file."
     assert not source.exists() and target.read_text() == "sample"
     recycled = []
-    monkeypatch.setattr(files, "send2trash", recycled.append)
+    monkeypatch.setattr(files, "send2trash", lambda path: (recycled.append(path), Path(path).unlink()))
     assert registry.execute("delete_file", {"path": str(target)}).startswith("Error:")
     assert recycled == []
     assert registry.execute("delete_file", {"path": str(target)}) == "Sent the file to the Recycle Bin."
     assert recycled == [str(target)]
+
+
+def test_folder_recycle_requires_confirmation_and_protects_root(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    registry._policy.folders["desktop"] = root
+    folder = root / "thambi"
+    folder.mkdir()
+    (folder / "note.txt").write_text("hello")
+    recycled = []
+    def recycle(path):
+        recycled.append(path)
+        import shutil
+        shutil.rmtree(path)
+    monkeypatch.setattr(files, "send2trash", recycle)
+    agent = Agent(None, registry)
+    assert agent.reply("delete the folder thambi") == "Error: action not confirmed."
+    assert folder.is_dir() and not recycled
+    approvals.extend([True, True])
+    assert registry.execute("delete_folder", {"path": str(root)}).startswith("Error:")
+    assert folder.is_dir() and not recycled
+    assert agent.reply("delete the folder thambi") == "Sent the folder to the Recycle Bin."
+    assert recycled == [str(folder)] and not folder.exists()
+
+
+def test_folder_commands_use_explorer_and_folder_recycle_before_model(setup_files, monkeypatch):
+    root, registry, approvals = setup_files
+    registry._policy.folders["desktop"] = root
+    folder = root / "thambi"
+    folder.mkdir()
+    opened = []
+    recycled = []
+    monkeypatch.setattr(files.os, "startfile", opened.append)
+    monkeypatch.setattr(files, "send2trash", lambda path: (recycled.append(path), folder.rmdir()))
+    class NoModel:
+        def chat(self, *args, **kwargs):
+            raise AssertionError("A simple folder command must not reach the model")
+    agent = Agent(NoModel(), registry, route_intent=True)
+    assert agent.reply("open folder thambi") == "Opened the requested item."
+    assert opened == [str(folder)]
+    approvals.append(True)
+    assert agent.reply("delete thambi") == "Sent the folder to the Recycle Bin."
+    assert recycled == [str(folder)]
+    folder.mkdir()
+    approvals.append(True)
+    assert agent.reply("delete folder thambi") == "Sent the folder to the Recycle Bin."
+    assert recycled == [str(folder), str(folder)]

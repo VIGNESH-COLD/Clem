@@ -101,3 +101,26 @@ def test_window_verification_failure_blocks_dependent_action():
     result = execute_task(validate_plan(raw, registry), registry, lambda: False)
     assert "UI Automation unavailable" in result
     assert last_execution.get()["inspect"].status == "skipped"
+
+def test_browser_read_can_retry_but_navigation_is_not_replayed(tmp_path):
+    from assistant.security.audit import AuditLog
+    from assistant.tools.registry import ToolErrorResult
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit"))
+    outcomes = iter([ToolErrorResult("Error: Page timed out.", "timeout"), "Page contents",
+                     ToolErrorResult("Error: Page timed out.", "timeout")])
+    calls = []
+
+    @registry.tool()
+    def browse_page(action: str, target: str):
+        calls.append(action)
+        return next(outcomes)
+
+    read = reply([dict(id="read", tool="browse_page", args={"action":"read", "target":""})])
+    search = reply([dict(id="search", tool="browse_page", args={"action":"search", "target":"Java"})])
+    llm = Mock()
+    llm.chat.side_effect = [read, read, search]
+    assert "Page contents" in run_task("Read page", llm, registry, lambda: False)
+    assert last_execution.get()["read"].status == "recovered"
+    run_task("Search", llm, registry, lambda: False)
+    assert calls == ["read", "read", "search"]
+    assert last_execution.get()["search"].failure.category == "timeout"

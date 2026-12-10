@@ -2,34 +2,44 @@
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import json
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 
+from assistant.security.policy import PolicyError
+from assistant.tools.registry import ToolErrorResult
 from assistant.tools.web import validate_url
 from assistant.tools.browser_relevance import relevant_url
 
 
 def register_browser_tools(registry):
     worker = ThreadPoolExecutor(max_workers=1)
-    engine = page = chrome = None
+    engine = browser = page = chrome = None
 
     def interact(action, target, value=""):
-        nonlocal engine, page, chrome
+        nonlocal engine, browser, page, chrome
         try:
             from playwright.sync_api import sync_playwright
         except ModuleNotFoundError as error:
             if error.name not in {"playwright", "playwright.sync_api"}:
                 raise
             from assistant.tools.chrome_tab import ChromeTab
+            if chrome is not None and chrome.process.poll() is not None:
+                chrome.close()
+                chrome = None
             if chrome is None:
+                if action not in {"visit", "search"}:
+                    return ToolErrorResult("Error: No active browser page.", "application_state")
                 chrome = ChromeTab()
             return chrome.interact(action, target, value)
         if page is None or page.is_closed():
+            if action not in {"visit", "search"}:
+                return ToolErrorResult("Error: No active browser page.", "application_state")
             if engine is None:
                 engine = sync_playwright().start()
-            try:
-                browser = engine.chromium.launch(channel="chrome", headless=False)
-            except Exception:
-                browser = engine.chromium.launch(headless=False)
+            if browser is None or not browser.is_connected():
+                try:
+                    browser = engine.chromium.launch(channel="chrome", headless=False)
+                except Exception:
+                    browser = engine.chromium.launch(headless=False)
             page = browser.new_page(accept_downloads=False)
             page.set_default_timeout(10000)
         if action in {"visit", "search"}:
@@ -39,6 +49,7 @@ def register_browser_tools(registry):
             if response is None or not response.ok:
                 return "Error: Browser navigation failed."
         elif action == "screenshot":
+            validate_url(page.url)
             data = page.screenshot(type="png")
             with Path(target).open("xb") as stream:
                 stream.write(data)
@@ -63,8 +74,10 @@ def register_browser_tools(registry):
             if response is None or not response.ok:
                 return "Error: Result navigation failed."
         elif action == "read":
+            validate_url(page.url)
             return page.locator("body").inner_text()[:12000]
         elif action == "fill":
+            validate_url(page.url)
             field = page.get_by_label(target, exact=True)
             if field.get_attribute("type") == "password":
                 return "Error: Enter passwords directly in the browser."
@@ -73,18 +86,34 @@ def register_browser_tools(registry):
                 return "Error: Field value did not match."
         elif action in {"link", "button", "submit"}:
             role = "link" if action == "link" else "button"
-            page.get_by_role(role, name=target, exact=True).click()
+            validate_url(page.url)
+            control = page.get_by_role(role, name=target, exact=True)
+            if role == "link":
+                validate_url(urljoin(page.url, control.get_attribute("href") or ""))
+            else:
+                destination = control.evaluate(
+                    "el => el.form && (el.hasAttribute('formaction') ? el.formAction : el.form.action)"
+                )
+                if destination:
+                    validate_url(destination)
+            control.click()
         else:
             return "Error: Unknown browser action."
+        validate_url(page.url)
         return json.dumps({"action": action, "url": page.url, "title": page.title()})
 
     def dispatch(action, target, value=""):
         try:
             return worker.submit(interact, action, target, value).result()
-        except ImportError:
-            return "Error: Playwright is not installed."
+        except PolicyError:
+            raise
+        except (ImportError, FileNotFoundError) as error:
+            return ToolErrorResult("Error: Browser dependency unavailable.", "missing_resource", error)
         except Exception as error:
-            return "Error: Browser action failed (" + type(error).__name__ + ")."
+            category = "timeout" if type(error).__name__ == "TimeoutError" else "execution"
+            if isinstance(error, ConnectionError):
+                category = "network"
+            return ToolErrorResult(f"Error: Browser action failed ({type(error).__name__}).", category, error)
 
     @registry.tool(explicit_only=True)
     def browse_page(action: str, target: str) -> str:

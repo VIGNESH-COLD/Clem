@@ -1,8 +1,9 @@
+import os
 import json
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -213,6 +214,7 @@ def test_second_repair_reverifies_output_and_preserves_first_repair(workspace):
     assert context["previous_attempts"] == [["run", "incorrect_output"]]
     assert context["completed_actions"] == [["source", "create_text_file", "completed"]]
     assert context["plan_version"] == 2
+    assert list(context["observed_state"]["untrusted_generated_files_by_destination"].values()) == ["print(40)"]
 
 
 def test_distinct_later_mutation_of_same_target_is_allowed(workspace):
@@ -279,3 +281,126 @@ def test_agent_cancellation_reports_completed_steps(workspace):
     assert agent.last_request_execution.cancelled
     assert (root / "First").is_dir()
     assert not (root / "Missing").exists()
+
+def test_real_python_syntax_repair_with_generated_dependency(workspace):
+    registry, confirm, root = workspace
+    llm = Mock()
+    llm.chat.side_effect = [
+        reply(write("data", "Desktop/note.txt", "42"),
+              write("script", "Desktop/start.py", "print("),
+              action("run", "run_local_source", {"path": "Desktop/start.py"},
+                     depends_on=["data", "script"], expected_stdout="42")),
+        reply(write("fix", "Desktop/ClemRepair/start.py", "print(open('note.txt').read())")),
+    ]
+    result = run_task("Generate and run the script.", llm, registry, lambda: False)
+    assert last_execution.get()["run"].status == "recovered", result
+    assert (root / "start.py").read_text() == "print("
+    assert (root / "ClemRepair/note.txt").read_bytes() == b"42"
+    assert confirm.call_count == 2
+
+
+def test_runtime_error_after_side_effect_is_not_retried(workspace):
+    registry, confirm, root = workspace
+    llm = Mock()
+    llm.chat.return_value = reply(write("script", "Desktop/start.py",
+        "open('marker.txt','a').write('x')\nraise ValueError()"),
+        action("run", "run_local_source", {"path": "Desktop/start.py"}, depends_on=["script"]))
+    run_task("Generate and run the script.", llm, registry, lambda: False)
+    assert (root / "marker.txt").read_text() == "x"
+    assert llm.chat.call_count == confirm.call_count == 1
+
+
+@pytest.mark.skipif(os.environ.get("CLEM_LIVE_OLLAMA") != "1", reason="opt-in live recovery")
+@pytest.mark.parametrize("scenario", ["directory", "output"])
+def test_live_ollama_recovery(workspace, scenario):
+    from assistant.core.llm import OllamaLLM
+    registry, confirm, root = workspace
+    local = OllamaLLM(load_config().llm)
+    if scenario == "directory":
+        initial = reply(write("note", "Desktop/Reports/summary.txt", "Completed"))
+        request = "Save summary.txt containing Completed under Desktop/Reports."
+        target = "note"
+    else:
+        initial = reply(write("script", "Desktop/output.py", "print(41)"),
+                        action("run", "run_local_source", {"path": "Desktop/output.py"},
+                               expected_stdout="42", depends_on=["script"]))
+        request = "Create and run output.py. Expected output: 42"
+        target = "run"
+    # Inject only the initial fault. All corrective planning goes to the configured model.
+    generate = local.chat
+    first = [initial]
+
+    def respond(*args, **kwargs):
+        return first.pop() if first else generate(*args, **kwargs)
+
+    with patch.object(local, "chat", side_effect=respond):
+        result = run_task(request, local, registry, lambda: False)
+    assert last_execution.get()[target].status == "recovered", result
+    if scenario == "directory":
+        assert (root / "Reports/summary.txt").read_text() == "Completed"
+    else:
+        assert (root / "output.py").read_text() == "print(41)"
+        assert json.loads(last_execution.get()[target].result)[-1]["stdout"] == "42\n"
+        retries = last_execution.get()[target].attempts
+        assert 1 <= retries <= 2
+        approved = [call.args[1]["path"] for call in confirm.call_args_list]
+        assert len(set(approved)) == len(approved) == retries + 1
+        assert approved[0] == str(root / "output.py")
+
+
+@pytest.mark.parametrize(("extension", "compiler"), [("c", "gcc"), ("cpp", "g++")])
+def test_repair_generated_header_and_preserve_entry(workspace, extension, compiler):
+    if not shutil.which(compiler):
+        pytest.skip(f"{compiler} unavailable")
+    registry, confirm, root = workspace
+    main = '#include "answer.h"\n#include <stdio.h>\nint main(){printf("%d", ANSWER);}'
+    name = f"Desktop/main.{extension}"
+    llm = Mock()
+    llm.chat.side_effect = [
+        reply(write("main", name, main), write("header", "Desktop/answer.h", "#define ANSWER )"),
+              action("run", "run_local_source", {"path": name}, expected_stdout="42",
+                     depends_on=["main", "header"])),
+        reply(write("fix", "Desktop/ClemRepair/answer.h", "#define ANSWER 42")),
+    ]
+    result = run_task("Generate, compile and run.", llm, registry, lambda: False)
+    assert last_execution.get()["run"].status == "recovered", result
+    assert (root / "ClemRepair" / f"main.{extension}").read_text() == main
+    assert confirm.call_count == 2
+
+def test_user_output_contract_overrides_plan(workspace):
+    registry, confirm, root = workspace
+    llm = Mock()
+    llm.chat.side_effect = [
+        reply(write("code", "Desktop/answer.py", "print(41)"),
+              action("run", "run_local_source", {"path": "Desktop/answer.py"},
+                     expected_stdout="41", depends_on=["code"])),
+        reply(write("fix", "Desktop/ClemRepair/answer.py", "print(42)")),
+    ]
+    run_task("Generate and run answer.py.\nExpected output: 42", llm, registry, lambda: False)
+    assert last_execution.get()["run"].status == "recovered"
+    assert confirm.call_count == 2
+
+def test_generated_project_size_checked_before_creation(workspace):
+    registry, _, root = workspace
+    llm = Mock()
+    llm.chat.return_value = reply(action("folder", "create_folder", {"path": "Desktop/App"}),
+        *[write(f"file{i}", f"Desktop/App/File{i}.java", f"class File{i} {{}}") for i in range(11)])
+    result = run_task("Create the project", llm, registry, lambda: False)
+    assert result.startswith("Error:")
+    assert not (root / "App").exists()
+
+@pytest.mark.parametrize("eventually_ready", [True, False])
+def test_model_timeout_stays_in_planning_budget(workspace, eventually_ready):
+    from httpx import ReadTimeout
+    registry, _, root = workspace
+    llm = Mock()
+    valid = reply(write("note", "Desktop/note.txt", "Revision"))
+    llm.chat.side_effect = [ReadTimeout("cold load"), valid if eventually_ready else ReadTimeout("busy")]
+    result = run_task("Make my notes", llm, registry, lambda: False, routing=True)
+    assert llm.chat.call_count == 2
+    if eventually_ready:
+        assert (root / "note.txt").read_text() == "Revision"
+    else:
+        assert "timed out before execution" in result
+        assert last_execution.get()["planning"].failure.category == "timeout"
+        assert not (root / "note.txt").exists()
