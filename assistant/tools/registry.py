@@ -17,6 +17,10 @@ Risk = Literal["safe", "confirm", "blocked"]
 logger = logging.getLogger("clem")
 
 
+class MissingParentError(FileNotFoundError):
+    """A file operation stopped before writing because its parent is missing."""
+
+
 class ToolErrorResult(str):
     """An error with a typed category and the existing display representation."""
 
@@ -101,17 +105,26 @@ class ToolRegistry:
     def is_explicit_only(self, name: str) -> bool:
         return name in self._explicit_only
 
+    def has_tool(self, name: str) -> bool:
+        return name in self._tools
+
+    @property
+    def can_confirm(self) -> bool:
+        return self._confirm is not None and self._policy is not None
+
     def planning_schemas(self) -> list[dict]:
         """Expose only supported local primitives to the task planner."""
         permitted = {
-            "create_folder", "create_text_file", "copy_file", "move_file",
-            "delete_file", "list_folder", "find_files", "read_text_file",
+            "create_folder", "create_text_file", "edit_text_file", "copy_file", "move_file",
+            "delete_file", "list_folder", "list_folder_details", "find_files",
+            "search_text_in_files", "find_duplicate_files", "read_text_file", "read_pdf_text",
             "open_app", "list_running_apps", "list_available_apps",
             "open_source_in_editor", "open_project_folder", "list_app_windows",
-            "inspect_app", "focus_app", "resize_app", "append_notepad",
+            "inspect_app", "focus_app", "resize_app", "append_notepad", "capture_desktop_screenshot",
             "environment_diagnostics", "terminal_action", "run_local_source",
             "run_java_project", "run_editor_source", "open_google_search",
-            "browser_screenshot", "browse_page", "visual_check", "interact_with_page",
+            "browser_screenshot", "browse_page", "web_search", "fetch_page",
+            "visual_check", "interact_with_page",
             "open_file", "monitor_app", "list_installed_apps", "list_launched_apps",
             "close_app", "inspect_vscode_terminal",
         }
@@ -129,8 +142,8 @@ class ToolRegistry:
             raise ValueError("Tool unavailable for planning.")
         _, risk, model, path_args, app_args = self._tools[name]
         validated = model.model_validate(args)
-        if name == "browse_page" and validated.action not in {"search", "read"}:
-            raise ValueError("Planned browser operations support search and read.")
+        if name == "browse_page" and validated.action not in {"visit", "search", "read"}:
+            raise ValueError("Planned browser operations support visit, search, and read.")
         if name == "interact_with_page" and validated.action != "fill":
             raise ValueError("Planned form interaction supports verified field fills.")
         if (path_args or app_args or risk == "confirm") and self._policy is None:
@@ -163,16 +176,16 @@ class ToolRegistry:
         name = self._policy.canonical_app_name(command[5:])
         return name if name in self._policy.apps else None
 
-    def execute(self, name: str, args: dict) -> str:
+    def execute(self, name: str, args: dict, *, force_confirm: bool = False) -> str:
         execution = self.execution.get()
         if execution is None:
-            return self._execute(name, args)
+            return self._execute(name, args, force_confirm=force_confirm)
         call = ToolCall(name if isinstance(name, str) and name in self._tools else "unknown")
         execution.calls.append(call)
         progress = self.progress.get()
         if progress:
             progress(f"Running {call.name}")
-        call.result = self._execute(name, args)
+        call.result = self._execute(name, args, force_confirm=force_confirm)
         call.detail = self.last_status.get() or ""
         call.status = "completed" if call.detail == "success" else "failed"
         if call.status == "completed" and call.name in self._tools:
@@ -185,7 +198,7 @@ class ToolRegistry:
             progress(f"{call.name} {call.status}")
         return call.result
 
-    def _execute(self, name: str, args: dict) -> str:
+    def _execute(self, name: str, args: dict, *, force_confirm: bool = False) -> str:
         """Validate, authorize, confirm and audit every registry call."""
         status = "error"
         self.last_exception.set(None)
@@ -215,7 +228,8 @@ class ToolRegistry:
                 status = "invalid_arguments"
                 return "Error: invalid tool arguments. Check the tool schema."
             arguments = {key: getattr(validated, key) for key in type(validated).model_fields}
-            if (path_args or app_args or risk == "confirm") and self._policy is None:
+            needs_confirm = risk == "confirm" or force_confirm
+            if (path_args or app_args or needs_confirm) and self._policy is None:
                 status = "policy_unavailable"
                 return "Error: security policy unavailable."
             if self._policy is not None:
@@ -235,7 +249,7 @@ class ToolRegistry:
                 for key in app_args:
                     self._policy.resolve_app(arguments[key])
             self.last_arguments.set(arguments.copy())
-            if risk == "confirm":
+            if needs_confirm:
                 if self._confirm is None or self._confirm(name, arguments) is not True:
                     status = "confirmation_denied"
                     return "Error: action not confirmed."
@@ -269,6 +283,12 @@ class ToolRegistry:
         except Exception as error:
             self.last_exception.set(error)
             logger.error("Tool %s raised %s (call %s)", known_name, type(error).__name__, call_id)
+            if isinstance(error, MissingParentError):
+                status = "failure:dependency"
+                return f"Error: Missing parent folder: {error}."
+            if isinstance(error, ConnectionError):
+                status = "failure:network"
+                return ToolErrorResult(f"Error: {error}", "network", error)
             if isinstance(error, PermissionError):
                 return "Error: Permission denied."
             if isinstance(error, FileNotFoundError):

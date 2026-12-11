@@ -20,7 +20,8 @@ class TaskFailure:
 OBSERVATIONS = frozenset({
     "inspect_app", "list_app_windows", "list_running_apps", "list_available_apps",
     "list_installed_apps", "list_launched_apps", "monitor_app", "inspect_vscode_terminal",
-    "list_folder", "find_files", "read_text_file", "environment_diagnostics",
+    "list_folder", "list_folder_details", "find_files", "search_text_in_files",
+    "find_duplicate_files", "read_text_file", "read_pdf_text", "environment_diagnostics",
 })
 SOURCE_EXECUTION_TOOLS = frozenset({"run_local_source", "run_java_project", "run_editor_source"})
 
@@ -34,7 +35,10 @@ def is_observation(action):
 def process_rows(result):
     try:
         payload = getattr(result, "process_result", None) or result
-        rows = json.loads(payload.removeprefix("Error: "))
+        payload = payload.removeprefix("Error: ")
+        if not payload.lstrip().startswith("[") and "\nError: [" in payload:
+            payload = "[" + payload.split("\nError: [", 1)[1]
+        rows = json.loads(payload)
         if isinstance(rows, list) and rows and all(
             isinstance(row, dict) and type(row.get("exit_code")) is int
             and isinstance(row.get("stdout"), str) and isinstance(row.get("stderr"), str)
@@ -56,6 +60,8 @@ def classify(action, message, exception=None, *, status=None, category=None, res
     category = category or statuses.get(status)
     if category is None and isinstance(status, str) and status.startswith("failure:"):
         category = status.removeprefix("failure:")
+    if (category is None or category == "editor_launch") and rows and rows[-1]["exit_code"]:
+        category = {"compile": "compilation", "run": "runtime"}.get(rows[-1].get("phase"), "process")
     if category is None:
         if isinstance(exception, MissingParentError):
             category = "dependency"
@@ -69,8 +75,6 @@ def classify(action, message, exception=None, *, status=None, category=None, res
             category = "timeout"
         elif isinstance(exception, ConnectionError):
             category = "network"
-        elif rows and rows[-1]["exit_code"]:
-            category = {"compile": "compilation", "run": "runtime"}.get(rows[-1].get("phase"), "process")
         else:
             # Compatibility for legacy tools that still return only a string.
             category = {

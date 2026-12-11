@@ -8,6 +8,66 @@ import subprocess
 import sys
 
 
+_TASK_TEMPLATES = {
+    "show python version": {
+        "aliases": (
+            "show python version",
+            "show the python version",
+            "check python version",
+            "display the python version",
+            "display python version",
+        ),
+        "cmd": ["/c", '"%CLEM_PYTHON%" --version'],
+        "cmd_raw_suffix": ' /s /c ""%CLEM_PYTHON%" --version"',
+        "powershell": ["-Command", "& $env:CLEM_PYTHON --version; exit $LASTEXITCODE"],
+    },
+    "show system information": {
+        "aliases": (
+            "show system information",
+            "check my system information",
+            "display system information",
+        ),
+        "cmd": ["/c", "ver"],
+        "powershell": [
+            "-Command",
+            "Get-CimInstance Win32_OperatingSystem -ErrorAction Stop | Select Caption,Version,OSArchitecture | Format-List",
+        ],
+    },
+    "list files": {
+        "aliases": (
+            "list files",
+            "list the files",
+            "show files",
+            "show the files",
+            "list directory",
+            "list directory contents",
+            "dir",
+        ),
+        "cmd": ["/c", "dir"],
+        "powershell": ["-Command", "Get-ChildItem | Format-Table Name,Length,LastWriteTime"],
+    },
+    "current directory": {
+        "aliases": (
+            "current directory",
+            "show current directory",
+            "show the current directory",
+            "print working directory",
+            "working directory",
+            "pwd",
+            "cd",
+        ),
+        "cmd": ["/c", "cd"],
+        "powershell": ["-Command", "(Get-Location).Path"],
+    },
+}
+
+_TASK_ALIASES = {
+    alias: canonical
+    for canonical, spec in _TASK_TEMPLATES.items()
+    for alias in spec["aliases"]
+}
+
+
 def terminal_request(text):
     match = re.fullmatch(
         r"(?:please )?open (cmd|command prompt|powershell)(?: and (.+?))?[.!?]?",
@@ -33,18 +93,18 @@ def register_terminal_tools(registry):
         if not task:
             process = subprocess.Popen(shell, cwd=cwd, creationflags=subprocess.CREATE_NEW_CONSOLE)
             return f"Started {terminal} (PID {process.pid})."
-        if task in {"show the python version", "show python version", "check python version", "display the python version", "display python version"}:
-            argv = ([*shell, "/c", '"%CLEM_PYTHON%" --version'] if terminal == "cmd"
-                    else [*shell, "-Command", "& $env:CLEM_PYTHON --version; exit $LASTEXITCODE"])
-        elif task in {"check my system information", "show system information", "display system information"}:
-            argv = ([*shell, "/c", "ver"] if terminal == "cmd" else
-                    [*shell, "-Command", "Get-CimInstance Win32_OperatingSystem -ErrorAction Stop | Select Caption,Version,OSArchitecture | Format-List"])
-        else:
-            return "Error: Unsupported terminal command."
+        canonical = _TASK_ALIASES.get(task.casefold())
+        if canonical is None:
+            supported = ", ".join(_TASK_TEMPLATES)
+            return f"Error: Unsupported terminal command. Supported commands: {supported}."
+        spec = _TASK_TEMPLATES[canonical]
+        argv = [*shell, *spec[terminal]]
+        command_line = (
+            subprocess.list2cmdline(shell) + spec["cmd_raw_suffix"]
+            if terminal == "cmd" and "cmd_raw_suffix" in spec
+            else argv
+        )
         try:
-            command_line = argv
-            if terminal == "cmd" and task.endswith("python version"):
-                command_line = subprocess.list2cmdline(shell) + ' /s /c ""%CLEM_PYTHON%" --version"'
             result = subprocess.run(command_line, cwd=cwd, env={**os.environ, "CLEM_PYTHON": sys.executable},
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
                                     creationflags=subprocess.CREATE_NEW_CONSOLE, timeout=30)

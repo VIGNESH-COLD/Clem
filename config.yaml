@@ -1,7 +1,8 @@
 assistant_name: Clem
 vision_model: moondream
 llm:
-  model: qwen2.5:3b
+  model: qwen2.5:7b-instruct-q3_K_S
+  planner_model: qwen2.5:7b-instruct-q3_K_S
   host: http://127.0.0.1:11434
   num_ctx: 4096
   temperature: 0.3
@@ -48,7 +49,7 @@ paths:
   data: data
   models: models
   logs: data/logs
-  known_folders: [Documents, Downloads, Desktop]
+  known_folders: [Documents, Downloads, Desktop, Pictures]
 rag:
   embedding_model: nomic-embed-text
   chunk_tokens: 500
@@ -58,6 +59,7 @@ apps:
   notepad: notepad.exe
   calculator: 'shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'
   explorer: explorer.exe
+  settings: 'shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel'
 app_candidates:
   bluestacks:
     - '%ProgramFiles%\BlueStacks_nxt\HD-Player.exe'
@@ -105,6 +107,7 @@ app_aliases:
   microsoft powerpoint: powerpoint
   vlc media player: vlc
   file explorer: explorer
+  windows settings: settings
 debug:
   save_audio: false
 file_tools:

@@ -1,0 +1,42 @@
+2026-12-11 16:39:54,570 INFO Tool call: open_start_app; status: success
+2026-12-11 16:39:58,457 INFO LLM model=qwen2.5:3b load=2.442s prompt=0.432s generation=0.958s
+2026-12-11 16:39:58,488 INFO Tool call: create_text_file; status: success
+2026-12-11 16:40:03,347 INFO Tool call: open_start_app; status: success
+2026-12-11 16:40:04,603 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.303s generation=0.921s
+2026-12-11 16:40:05,024 INFO Tool call: open_app; status: success
+2026-12-11 16:40:05,035 INFO Tool call: list_app_windows; status: success
+2026-12-11 16:40:11,079 INFO LLM model=qwen2.5:3b load=0.006s prompt=0.105s generation=3.266s
+2026-12-11 16:40:11,130 INFO Tool call: create_folder; status: success
+2026-12-11 16:40:11,143 INFO Tool call: create_folder; status: success
+2026-12-11 16:40:11,157 INFO Tool call: create_folder; status: success
+2026-12-11 16:40:11,168 INFO Tool call: create_folder; status: success
+2026-12-11 16:40:16,717 INFO Tool call: open_app; status: error
+2026-12-11 16:40:16,717 INFO Direct app request completed in 3.083s
+2026-12-11 16:40:19,238 INFO Tool call: terminal_action; status: error
+2026-12-11 16:40:23,464 INFO Tool call: browse_page; status: success
+2026-12-11 16:40:28,000 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.318s generation=0.910s
+2026-12-11 16:40:28,131 INFO Tool call: open_google_search; status: success
+2026-12-11 16:40:33,618 INFO Tool call: open_start_app; status: success
+2026-12-11 16:40:34,184 INFO LLM model=qwen2.5:3b load=0.008s prompt=0.184s generation=0.328s
+2026-12-11 16:40:35,053 INFO LLM model=qwen2.5:3b load=0.012s prompt=0.513s generation=0.291s
+2026-12-11 16:40:35,053 INFO LLM round completed in 0.867s
+2026-12-11 16:40:35,057 INFO Tool call: open_app; status: policy_denied
+2026-12-11 16:40:35,429 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.024s generation=0.324s
+2026-12-11 16:40:35,429 INFO LLM round completed in 0.369s
+2026-12-11 16:40:39,312 INFO LLM model=qwen2.5:3b load=0.007s prompt=0.080s generation=0.959s
+2026-12-11 16:40:44,323 INFO Tool call: find_files; status: success
+2026-12-11 16:40:54,662 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.280s generation=0.977s
+2026-12-11 16:40:54,687 INFO Tool call: find_files; status: success
+2026-12-11 16:40:59,657 INFO LLM model=qwen2.5:3b load=0.010s prompt=0.028s generation=2.363s
+2026-12-11 16:40:59,700 INFO Tool call: create_folder; status: policy_denied
+2026-12-11 16:41:03,770 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.168s generation=1.374s
+2026-12-11 16:41:03,793 INFO Tool call: find_files; status: success
+2026-12-11 16:41:14,166 INFO LLM model=qwen2.5:3b load=0.006s prompt=0.176s generation=7.392s
+2026-12-11 16:41:14,196 INFO Invalid plan: Action IDs must be unique and dependencies must precede the action.
+2026-12-11 16:41:28,119 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.023s generation=13.878s
+2026-12-11 16:41:28,209 INFO Tool call: create_folder; status: success
+2026-12-11 16:41:28,220 INFO Tool call: list_folder; status: success
+2026-12-11 16:41:28,233 INFO Tool call: create_text_file; status: policy_denied
+2026-12-11 16:41:55,295 INFO Clem started
+2026-12-11 16:41:59,722 INFO Local Ollama server ready
+2026-12-11 16:42:01,844 INFO Tamil TTS voice loaded: ta_IN-google-medium

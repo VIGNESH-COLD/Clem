@@ -1,0 +1,150 @@
+2026-12-12 00:04:35,514 INFO Tool call: run_local_source; status: failure:validation
+2026-12-12 00:04:37,710 INFO TTS first audio submitted in 2.166s
+2026-12-12 00:04:39,380 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:04:39,380 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:05:01,508 INFO LLM model=qwen2.5:3b load=0.028s prompt=0.187s generation=21.835s
+2026-12-12 00:05:01,508 INFO Invalid plan: Choose exactly one disposition.
+2026-12-12 00:05:01,537 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:05:01,537 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:05:17,555 INFO LLM model=qwen2.5:3b load=0.045s prompt=0.021s generation=15.900s
+2026-12-12 00:05:17,555 INFO Invalid plan: Choose exactly one disposition.
+2026-12-12 00:05:18,846 INFO TTS first audio submitted in 1.244s
+2026-12-12 00:05:20,495 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:05:20,496 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:07:20,504 ERROR Ollama request failed: inference read timeout, model or API endpoint unavailable [ReadTimeout -> ReadTimeout -> TimeoutError -> ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:07:20,504 INFO Planning request timed out before execution. Retrying within the planning budget.
+2026-12-12 00:07:20,523 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:07:20,523 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:07:47,188 INFO LLM model=qwen2.5:3b load=0.031s prompt=0.517s generation=26.022s
+2026-12-12 00:07:47,351 INFO Tool call: create_folder; status: success
+2026-12-12 00:07:47,374 INFO Tool call: create_text_file; status: success
+2026-12-12 00:07:47,845 INFO Tool call: run_local_source; status: error
+2026-12-12 00:07:52,005 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:07:52,005 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:08:07,072 INFO LLM model=qwen2.5:3b load=0.062s prompt=0.178s generation=14.681s
+2026-12-12 00:08:12,197 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:17,201 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:22,202 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:27,203 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:27,215 INFO Tool call: list_folder_details; status: success
+2026-12-12 00:08:27,236 INFO Tool call: list_folder_details; status: success
+2026-12-12 00:08:27,249 INFO Tool call: list_folder_details; status: success
+2026-12-12 00:08:27,272 INFO Tool call: list_folder_details; status: success
+2026-12-12 00:08:32,280 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:37,311 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:42,312 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:47,362 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:52,412 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:08:57,439 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:09:02,453 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:09:07,485 INFO Tool call: find_duplicate_files; status: success
+2026-12-12 00:09:08,885 INFO TTS first audio submitted in 1.398s
+2026-12-12 00:09:10,423 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:10,423 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:14,420 INFO LLM model=qwen2.5:3b load=0.066s prompt=0.275s generation=3.584s
+2026-12-12 00:09:15,285 INFO TTS first audio submitted in 0.793s
+2026-12-12 00:09:19,145 INFO TTS first audio submitted in 4.653s
+2026-12-12 00:09:26,389 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:26,389 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:30,437 INFO LLM model=qwen2.5:3b load=0.040s prompt=0.279s generation=3.658s
+2026-12-12 00:09:30,473 INFO Invalid plan: run_java_project must target the created Java project folder containing Main.java and depend on its created source files.
+2026-12-12 00:09:30,488 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:30,489 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:33,276 INFO LLM model=qwen2.5:3b load=0.024s prompt=0.026s generation=2.694s
+2026-12-12 00:09:33,330 INFO Tool call: create_folder; status: success
+2026-12-12 00:09:33,350 INFO Tool call: create_text_file; status: success
+2026-12-12 00:09:35,256 INFO TTS first audio submitted in 1.885s
+2026-12-12 00:09:36,459 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:36,459 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:40,572 INFO LLM model=qwen2.5:3b load=0.027s prompt=0.134s generation=3.899s
+2026-12-12 00:09:40,608 INFO Invalid plan: run_java_project must target the created Java project folder containing Main.java and depend on its created source files.
+2026-12-12 00:09:40,619 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:40,620 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:44,374 INFO LLM model=qwen2.5:3b load=0.020s prompt=0.024s generation=3.667s
+2026-12-12 00:09:44,409 INFO Invalid plan: run_java_project must target the created Java project folder containing Main.java and depend on its created source files.
+2026-12-12 00:09:45,621 INFO TTS first audio submitted in 1.186s
+2026-12-12 00:09:47,242 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:47,242 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:50,185 INFO LLM model=qwen2.5:3b load=0.031s prompt=0.172s generation=2.696s
+2026-12-12 00:09:50,231 INFO Tool call: open_project_folder; status: policy_denied
+2026-12-12 00:09:51,072 INFO TTS first audio submitted in 0.799s
+2026-12-12 00:09:53,252 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:09:53,252 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:09:56,539 INFO LLM model=qwen2.5:3b load=0.025s prompt=0.093s generation=3.134s
+2026-12-12 00:09:56,599 INFO Tool call: create_folder; status: success
+2026-12-12 00:09:56,619 INFO Tool call: create_text_file; status: success
+2026-12-12 00:09:56,991 INFO Tool call: run_local_source; status: success
+2026-12-12 00:10:00,867 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:00,867 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:07,241 INFO LLM model=qwen2.5:3b load=0.011s prompt=0.250s generation=6.073s
+2026-12-12 00:10:07,320 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:07,347 INFO Tool call: create_text_file; status: success
+2026-12-12 00:10:07,359 ERROR Tool create_text_file raised MissingParentError (call 9ccabdbb08c34ca3af852f706c1f3a32)
+2026-12-12 00:10:07,361 INFO Tool call: create_text_file; status: failure:dependency
+2026-12-12 00:10:07,379 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:07,379 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:08,486 INFO LLM model=qwen2.5:3b load=0.030s prompt=0.149s generation=0.883s
+2026-12-12 00:10:08,578 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:08,613 INFO Tool call: create_text_file; status: success
+2026-12-12 00:10:08,624 ERROR Tool create_text_file raised MissingParentError (call 2240357bd12c4667a8d67fe20e958bd7)
+2026-12-12 00:10:08,626 INFO Tool call: create_text_file; status: failure:dependency
+2026-12-12 00:10:08,656 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:08,656 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:14,960 INFO LLM model=qwen2.5:3b load=0.042s prompt=0.236s generation=5.988s
+2026-12-12 00:10:15,264 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,277 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,288 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,337 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,350 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,362 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,374 INFO Tool call: create_folder; status: success
+2026-12-12 00:10:15,401 INFO Tool call: create_text_file; status: success
+2026-12-12 00:10:18,053 INFO TTS first audio submitted in 2.597s
+2026-12-12 00:10:18,754 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:18,754 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:20,746 INFO LLM model=qwen2.5:3b load=0.038s prompt=0.188s generation=1.568s
+2026-12-12 00:10:20,746 INFO Invalid plan: Choose exactly one disposition.
+2026-12-12 00:10:20,759 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:20,759 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:22,625 INFO LLM model=qwen2.5:3b load=0.023s prompt=0.022s generation=1.768s
+2026-12-12 00:10:22,625 INFO Invalid plan: Choose exactly one disposition.
+2026-12-12 00:10:23,461 INFO TTS first audio submitted in 0.815s
+2026-12-12 00:10:26,235 INFO TTS first audio submitted in 0.558s
+2026-12-12 00:10:32,620 INFO TTS first audio submitted in 0.735s
+2026-12-12 00:10:39,090 INFO Tool call: open_start_app; status: failure:missing_resource
+2026-12-12 00:10:39,136 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:39,136 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:40,767 INFO LLM model=qwen2.5:3b load=0.031s prompt=0.288s generation=1.146s
+2026-12-12 00:10:40,767 INFO Invalid plan: Choose exactly one disposition.
+2026-12-12 00:10:40,778 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:40,778 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:41,465 INFO LLM model=qwen2.5:3b load=0.024s prompt=0.021s generation=0.596s
+2026-12-12 00:10:42,729 INFO TTS first audio submitted in 1.205s
+2026-12-12 00:10:44,418 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:44,418 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:47,205 ERROR Ollama request failed: HTTP API error, model or API endpoint unavailable [ResponseError HTTP=500 -> HTTPStatusError -> ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:47,206 ERROR Error: Planner integration failed at the configured Ollama endpoint (HTTP API error, model or API endpoint unavailable [ResponseError HTTP=500 -> HTTPStatusError -> ResponseError HTTP=404 -> HTTPStatusError]).
+2026-12-12 00:10:48,800 INFO TTS first audio submitted in 1.393s
+2026-12-12 00:10:50,264 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:50,264 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:51,841 INFO LLM model=qwen2.5:3b load=0.031s prompt=0.068s generation=1.411s
+2026-12-12 00:10:51,872 INFO Tool call: find_files; status: success
+2026-12-12 00:10:52,547 INFO TTS first audio submitted in 0.663s
+2026-12-12 00:10:54,822 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:54,822 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:10:56,261 INFO LLM model=qwen2.5:3b load=0.032s prompt=0.173s generation=1.162s
+2026-12-12 00:10:56,435 INFO Tool call: delete_file; status: confirmation_denied
+2026-12-12 00:10:57,051 INFO TTS first audio submitted in 0.565s
+2026-12-12 00:10:59,745 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:10:59,745 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:11:01,204 INFO LLM model=qwen2.5:3b load=0.056s prompt=0.067s generation=1.287s
+2026-12-12 00:11:11,293 INFO Tool call: delete_file; status: confirmation_denied
+2026-12-12 00:11:12,486 INFO TTS first audio submitted in 1.139s
+2026-12-12 00:11:14,322 ERROR Ollama request failed: model or API endpoint unavailable [ResponseError HTTP=404 -> HTTPStatusError]
+2026-12-12 00:11:14,322 WARNING Configured planner model qwen2.5:7b unavailable; falling back to qwen2.5:3b
+2026-12-12 00:11:14,879 INFO LLM model=qwen2.5:3b load=0.025s prompt=0.397s generation=0.099s
+2026-12-12 00:11:15,482 INFO LLM model=qwen2.5:3b load=0.026s prompt=0.023s generation=0.418s
+2026-12-12 00:11:15,482 INFO LLM round completed in 0.594s
+2026-12-12 00:11:16,175 INFO TTS first audio submitted in 0.667s
+2026-12-12 00:11:18,745 INFO Tool call: install_python_package; status: confirmation_denied
+2026-12-12 00:11:19,339 INFO TTS first audio submitted in 0.554s

@@ -1,0 +1,66 @@
+{
+  "killed_new_pids": {
+    "chrome.exe": [
+      3224,
+      10808,
+      22276,
+      24148
+    ]
+  },
+  "removed_test_artifacts": [
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P2",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P3",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P4",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P5",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P6",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P7",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P8",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P9",
+    "C:\\Users\\vigne\\Desktop\\ClemBench_P8_Study"
+  ],
+  "total_missing_user_files": 0,
+  "total_modified_user_files": 0,
+  "total_added_files": 0,
+  "folders": {
+    "C:\\Users\\vigne\\Desktop": {
+      "pre_file_count": 181601,
+      "post_file_count": 181601,
+      "missing_count": 0,
+      "missing_sample": [],
+      "modified_count": 0,
+      "modified_sample": [],
+      "added_count": 0,
+      "added_sample": []
+    },
+    "C:\\Users\\vigne\\Documents": {
+      "pre_file_count": 167,
+      "post_file_count": 167,
+      "missing_count": 0,
+      "missing_sample": [],
+      "modified_count": 0,
+      "modified_sample": [],
+      "added_count": 0,
+      "added_sample": []
+    },
+    "C:\\Users\\vigne\\Downloads": {
+      "pre_file_count": 134767,
+      "post_file_count": 134767,
+      "missing_count": 0,
+      "missing_sample": [],
+      "modified_count": 0,
+      "modified_sample": [],
+      "added_count": 0,
+      "added_sample": []
+    },
+    "C:\\Users\\vigne\\Pictures": {
+      "pre_file_count": 645,
+      "post_file_count": 645,
+      "missing_count": 0,
+      "missing_sample": [],
+      "modified_count": 0,
+      "modified_sample": [],
+      "added_count": 0,
+      "added_sample": []
+    }
+  }
+}

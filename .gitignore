@@ -5,3 +5,5 @@ __pycache__/
 data/
 models/
 *.env
+*.diff
+Clem_Benchmark_Report/evidence/*_test_snapshot.json

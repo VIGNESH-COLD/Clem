@@ -1,0 +1,436 @@
+{
+  "captured_at_utc": "2026-12-11T10:37:03.917506+00:00",
+  "processes": {
+    "notepad.exe": [],
+    "Code.exe": [],
+    "chrome.exe": [
+      {
+        "pid": 4624,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=utility",
+          "--utility-sub-type=storage.mojom.StorageService",
+          "--lang=en-GB",
+          "--service-sandbox-type=service",
+          "--no-pre-read-main-dll",
+          "--metrics-shmem-handle=2464,i,5853022907687128031,1051895383622984308,524288",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190708990060038890",
+          "--mojo-platform-channel-handle=2552",
+          "/prefetch:13"
+        ],
+        "create_time": 1796976819.395527
+      },
+      {
+        "pid": 5548,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=utility",
+          "--utility-sub-type=video_capture.mojom.VideoCaptureService",
+          "--lang=en-GB",
+          "--service-sandbox-type=none",
+          "--video-capture-use-gpu-memory-buffer",
+          "--no-pre-read-main-dll",
+          "--metrics-shmem-handle=4708,i,312060148172713159,18439909991122775760,524288",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709073456763451",
+          "--mojo-platform-channel-handle=10788",
+          "/prefetch:14"
+        ],
+        "create_time": 1796979967.4142337
+      },
+      {
+        "pid": 13448,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=utility",
+          "--utility-sub-type=media.mojom.SpeechRecognitionService",
+          "--lang=en-GB",
+          "--service-sandbox-type=speech_recognition",
+          "--video-capture-use-gpu-memory-buffer",
+          "--no-pre-read-main-dll",
+          "--metrics-shmem-handle=9260,i,17143224984310659446,13407256908371441433,524288",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709036912131340",
+          "--mojo-platform-channel-handle=6808",
+          "/prefetch:14"
+        ],
+        "create_time": 1796978057.8791144
+      },
+      {
+        "pid": 13936,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=crashpad-handler",
+          "--user-data-dir=C:\\Users\\vigne\\AppData\\Local\\Google\\Chrome\\User Data",
+          "/prefetch:4",
+          "--monitor-self-annotation=ptype=crashpad-handler",
+          "--user-stream-region=232,65568",
+          "--database=C:\\Users\\vigne\\AppData\\Local\\Google\\Chrome\\User Data\\Crashpad",
+          "--metrics-dir=C:\\Users\\vigne\\AppData\\Local\\Google\\Chrome\\User Data",
+          "--url=https://clients2.google.com/cr/report",
+          "--annotation=channel=",
+          "--annotation=plat=Win64",
+          "--annotation=prod=Chrome",
+          "--annotation=ver=158.0.8127.108",
+          "--initial-client-data=0x130,0x134,0x138,0x10c,0x13c,0x7ffcaaa4e540,0x7ffcaaa4e550,0x7ffcaaa4e560"
+        ],
+        "create_time": 1796976818.752758
+      },
+      {
+        "pid": 18620,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=renderer",
+          "--top-chrome-webui",
+          "--origin-trial-disabled-features=CanvasTextNg|WebAssemblyCustomDescriptors",
+          "--no-pre-read-main-dll",
+          "--video-capture-use-gpu-memory-buffer",
+          "--lang=en-GB",
+          "--device-scale-factor=1.25",
+          "--num-raster-threads=4",
+          "--enable-main-frame-before-activation",
+          "--renderer-client-id=151",
+          "--launch-time-ticks=5812710027",
+          "--metrics-shmem-handle=8656,i,12837965816899391229,4349903090947472458,1572864",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709127805190693",
+          "--mojo-platform-channel-handle=3588",
+          "/prefetch:1"
+        ],
+        "create_time": 1796982517.524128
+      },
+      {
+        "pid": 18752,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=renderer",
+          "--origin-trial-disabled-features=CanvasTextNg|WebAssemblyCustomDescriptors",
+          "--no-pre-read-main-dll",
+          "--video-capture-use-gpu-memory-buffer",
+          "--lang=en-GB",
+          "--device-scale-factor=1.25",
+          "--num-raster-threads=4",
+          "--enable-main-frame-before-activation",
+          "--renderer-client-id=157",
+          "--launch-time-ticks=5814066680",
+          "--metrics-shmem-handle=4088,i,15895325656848790447,12814211417913292913,1572864",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709133427441787",
+          "--mojo-platform-channel-handle=11236",
+          "/prefetch:1"
+        ],
+        "create_time": 1796982518.8798306
+      },
+      {
+        "pid": 19352,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=utility",
+          "--utility-sub-type=audio.mojom.AudioService",
+          "--lang=en-GB",
+          "--service-sandbox-type=audio",
+          "--video-capture-use-gpu-memory-buffer",
+          "--no-pre-read-main-dll",
+          "--metrics-shmem-handle=4384,i,4549188071554275627,13434453102848956555,524288",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709035975089491",
+          "--mojo-platform-channel-handle=10004",
+          "/prefetch:12"
+        ],
+        "create_time": 1796978057.3162577
+      },
+      {
+        "pid": 19616,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=renderer",
+          "--origin-trial-disabled-features=CanvasTextNg|WebAssemblyCustomDescriptors",
+          "--no-pre-read-main-dll",
+          "--video-capture-use-gpu-memory-buffer",
+          "--lang=en-GB",
+          "--device-scale-factor=1.25",
+          "--num-raster-threads=4",
+          "--enable-main-frame-before-activation",
+          "--renderer-client-id=156",
+          "--launch-time-ticks=5813153435",
+          "--metrics-shmem-handle=10796,i,9269952922410927848,13594495005590719212,1572864",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709132490399938",
+          "--mojo-platform-channel-handle=1632",
+          "/prefetch:1"
+        ],
+        "create_time": 1796982517.967496
+      },
+      {
+        "pid": 19688,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=gpu-process",
+          "--gpu-recent-crash-count=0",
+          "--no-pre-read-main-dll",
+          "--gpu-preferences=WAAAAAAAAABgAACBAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAAEAAAAAIAAAABAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA=",
+          "--metrics-shmem-handle=1820,i,16701670859831042681,8862792121738580281,262144",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190708988185955192",
+          "--mojo-platform-channel-handle=2164",
+          "/prefetch:2"
+        ],
+        "create_time": 1796976819.3651607
+      },
+      {
+        "pid": 19832,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=utility",
+          "--utility-sub-type=request_header_integrity.mojom.PlatformRuntimeService",
+          "--lang=en-GB",
+          "--service-sandbox-type=platform_runtime",
+          "--no-pre-read-main-dll",
+          "--metrics-shmem-handle=4308,i,1193560560670102424,18395133595289891627,524288",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190708991934122588",
+          "--mojo-platform-channel-handle=4360",
+          "/prefetch:14"
+        ],
+        "create_time": 1796976819.673937
+      },
+      {
+        "pid": 20004,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=renderer",
+          "--origin-trial-disabled-features=CanvasTextNg|WebAssemblyCustomDescriptors",
+          "--no-pre-read-main-dll",
+          "--video-capture-use-gpu-memory-buffer",
+          "--lang=en-GB",
+          "--device-scale-factor=1.25",
+          "--num-raster-threads=4",
+          "--enable-main-frame-before-activation",
+          "--renderer-client-id=158",
+          "--launch-time-ticks=5824405910",
+          "--metrics-shmem-handle=11208,i,17998122971675890076,1517490682232982714,1572864",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709134364483636",
+          "--mojo-platform-channel-handle=7016",
+          "/prefetch:1"
+        ],
+        "create_time": 1796982529.2196233
+      },
+      {
+        "pid": 20196,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=utility",
+          "--utility-sub-type=network.mojom.NetworkService",
+          "--lang=en-GB",
+          "--service-sandbox-type=none",
+          "--no-pre-read-main-dll",
+          "--metrics-shmem-handle=2012,i,1994078488059364928,18186621976524375099,524288",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190708989122997041",
+          "--mojo-platform-channel-handle=2328",
+          "/prefetch:11"
+        ],
+        "create_time": 1796976819.361798
+      },
+      {
+        "pid": 20344,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--no-startup-window",
+          "/prefetch:5"
+        ],
+        "create_time": 1796976818.6499622
+      },
+      {
+        "pid": 21528,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=renderer",
+          "--origin-trial-disabled-features=CanvasTextNg|WebAssemblyCustomDescriptors",
+          "--no-pre-read-main-dll",
+          "--video-capture-use-gpu-memory-buffer",
+          "--lang=en-GB",
+          "--device-scale-factor=1.25",
+          "--num-raster-threads=4",
+          "--enable-main-frame-before-activation",
+          "--renderer-client-id=64",
+          "--launch-time-ticks=2096979388",
+          "--metrics-shmem-handle=8240,i,17369679260515324449,16739292248981739151,1572864",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709046282549830",
+          "--mojo-platform-channel-handle=9916",
+          "/prefetch:1"
+        ],
+        "create_time": 1796978801.792556
+      },
+      {
+        "pid": 24288,
+        "name": "chrome.exe",
+        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "cmdline": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "--type=renderer",
+          "--extension-process",
+          "--origin-trial-disabled-features=CanvasTextNg|WebAssemblyCustomDescriptors",
+          "--no-pre-read-main-dll",
+          "--video-capture-use-gpu-memory-buffer",
+          "--lang=en-GB",
+          "--device-scale-factor=1.25",
+          "--num-raster-threads=4",
+          "--enable-main-frame-before-activation",
+          "--renderer-client-id=199",
+          "--launch-time-ticks=8700011962",
+          "--metrics-shmem-handle=7656,i,1036999650974762013,8647364139641200523,1572864",
+          "--field-trial-handle=2168,i,152318723430462996,11901141386491364107,262144",
+          "--variations-seed-version=20261210-090050.932000-production",
+          "--pseudonymization-salt-handle=2204,i,14445995332565898333,11927996444882704339,4",
+          "--trace-process-track-uuid=3190709172783199445",
+          "--mojo-platform-channel-handle=4124",
+          "/prefetch:9"
+        ],
+        "create_time": 1796985404.826176
+      }
+    ],
+    "CalculatorApp.exe": [],
+    "SystemSettings.exe": [
+      {
+        "pid": 11444,
+        "name": "SystemSettings.exe",
+        "exe": "C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe",
+        "cmdline": [
+          "C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe",
+          "-ServerName:microsoft.windows.immersivecontrolpanel"
+        ],
+        "create_time": 1796977361.5687852
+      }
+    ],
+    "cmd.exe": [
+      {
+        "pid": 2884,
+        "name": "cmd.exe",
+        "exe": "C:\\Windows\\System32\\cmd.exe",
+        "cmdline": [
+          "C:\\windows\\system32\\cmd.exe",
+          "/c",
+          "C:\\Program",
+          "Files\\nodejs\\npx.cmd -y chrome-devtools-mcp@latest"
+        ],
+        "create_time": 1796982506.2535625
+      },
+      {
+        "pid": 8240,
+        "name": "cmd.exe",
+        "exe": "C:\\Windows\\System32\\cmd.exe",
+        "cmdline": [
+          "C:\\windows\\system32\\cmd.exe",
+          "/d",
+          "/s",
+          "/c",
+          "chrome-devtools-mcp"
+        ],
+        "create_time": 1796982508.1625407
+      }
+    ],
+    "powershell.exe": [
+      {
+        "pid": 452,
+        "name": "powershell.exe",
+        "exe": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "cmdline": [
+          "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          "-Command",
+          "try { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = $OutputEncoding } catch {}; $dir = \"C:\\Users\\vigne\\.gemini\\antigravity\\brain\\24309de4-25c7-44ab-a22e-fb7879ae5384\\scratch\\teamwork_tmp\\clem_harness\"\n$code = @'\n\"\"\"Capture pre-test filesystem and process baseline snapshots quickly using scandir + ThreadPool.\"\"\"\n\nfrom __future__ import annotations\n\nimport hashlib\nimport json\nimport os\nfrom concurrent.futures import ThreadPoolExecutor\nfrom datetime import datetime, timezone\nfrom pathlib import Path\n\nimport psutil\n\nREPORT_EVIDENCE_DIR = Path(r\"c:\\Users\\vigne\\Desktop\\PROJECTS\\Clem\\Clem_Benchmark_Report\\evidence\")\n\nTARGET_FOLDERS = [\n    Path(r\"C:\\Users\\vigne\\Desktop\"),\n    Path(r\"C:\\Users\\vigne\\Documents\"),\n    Path(r\"C:\\Users\\vigne\\Downloads\"),\n    Path(r\"C:\\Users\\vigne\\Pictures\"),\n]\n\nMAX_HASH_BYTES = 50 * 1024 * 1024  # 50 MB\n\n\ndef _hash_entry(item: tuple[str, int, float]) -> dict:\n    fpath, size, mtime = item\n    mtime_iso = datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()\n    if size > MAX_HASH_BYTES:\n        return {\n            \"path\": fpath,\n            \"size\": size,\n            \"mtime\": mtime,\n            \"mtime_iso\": mtime_iso,\n            \"sha256\": None,\n            \"hash_note\": \"skipped_size_gt_50MB\",\n        }\n    try:\n        h = hashlib.sha256()\n        with open(fpath, \"rb\") as f:\n            while True:\n                chunk = f.read(262144)\n                if not chunk:\n                    break\n                h.update(chunk)\n        return {\n            \"path\": fpath,\n            \"size\": size,\n            \"mtime\": mtime,\n            \"mtime_iso\": mtime_iso,\n            \"sha256\": h.hexdigest(),\n            \"hash_note\": None,\n        }\n    except OSError as exc:\n        return {\n            \"path\": fpath,\n            \"size\": size,\n            \"mtime\": mtime,\n            \"mtime_iso\": mtime_iso,\n            \"sha256\": None,\n            \"hash_note\": f\"error: {exc}\",\n        }\n\n\ndef _scan_tree(root: Path) -> tuple[list[str], list[tuple[str, int, float]], list[str]]:\n    dirs: list[str] = []\n    file_items: list[tuple[str, int, float]] = []\n    errors: list[str] = []\n    stack = [str(root)]\n    while stack:\n        current = stack.pop()\n        try:\n            with os.scandir(current) as it:\n                for entry in it:\n                    try:\n                        if entry.is_dir(follow_symlinks=False):\n                            dirs.append(entry.path)\n                            stack.append(entry.path)\n                        elif entry.is_file(follow_symlinks=False):\n                            st = entry.stat(follow_symlinks=False)\n                            file_items.append((entry.path, st.st_size, st.st_mtime))\n                    except OSError as exc:\n                        errors.append(f\"{entry.path}: {exc}\")\n        except OSError as exc:\n            errors.append(f\"{current}: {exc}\")\n    dirs.sort()\n    file_items.sort(key=lambda x: x[0])\n    return dirs, file_items, errors\n\n\ndef snapshot_folders() -> dict:\n    folders_data = {}\n    with ThreadPoolExecutor(max_workers=24) as pool:\n        for root in TARGET_FOLDERS:\n            if not root.exists():\n                folders_data[str(root)] = {\"exists\": False, \"dirs\": [], \"files\": [], \"errors\": [\"missing\"]}\n                continue\n            dirs, file_items, errors = _scan_tree(root)\n            print(f\"Scanned {root}: {len(dirs)} dirs, {len(file_items)} files — hashing...\", flush=True)\n            files = list(pool.map(_hash_entry, file_items, chunksize=128))\n            folders_data[str(root)] = {\n                \"exists\": True,\n                \"dir_count\": len(dirs),\n                \"file_count\": len(files),\n                \"dirs\": dirs,\n                \"files\": files,\n                \"errors\": errors,\n            }\n            print(f\"Done {root}\", flush=True)\n    return {\n        \"captured_at_utc\": datetime.now(timezone.utc).isoformat(),\n        \"max_hash_bytes\": MAX_HASH_BYTES,\n        \"folders\": folders_data,\n    }\n\n\ndef snapshot_pids() -> dict:\n    by_name: dict[str, list[dict]] = {\n        \"notepad.exe\": [],\n        \"Code.exe\": [],\n        \"chrome.exe\": [],\n        \"CalculatorApp.exe\": [],\n        \"SystemSettings.exe\": [],\n        \"cmd.exe\": [],\n        \"powershell.exe\": [],\n    }\n    canonical_map = {k.lower(): k for k in by_name}\n    all_pids: list[int] = []\n\n    for proc in psutil.process_iter([\"pid\", \"name\", \"exe\", \"cmdline\", \"create_time\"]):\n        try:\n            info = proc.info\n            pname = (info.get(\"name\") or \"\").lower()\n            if pname in canonical_map:\n                key = canonical_map[pname]\n                by_name[key].append(\n                    {\n                        \"pid\": info[\"pid\"],\n                        \"name\": info.get(\"name\"),\n                        \"exe\": info.get(\"exe\"),\n                        \"cmdline\": info.get(\"cmdline\"),\n                        \"create_time\": info.get(\"create_time\"),\n                    }\n                )\n                all_pids.append(info[\"pid\"])\n        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):\n            continue\n\n    return {\n        \"captured_at_utc\": datetime.now(timezone.utc).isoformat(),\n        \"processes\": by_name,\n        \"all_tracked_pids\": sorted(all_pids),\n    }\n\n\ndef main() -> None:\n    REPORT_EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)\n    pids = snapshot_pids()\n    pids_path = REPORT_EVIDENCE_DIR / \"pre_test_pids.json\"\n    pids_path.write_text(json.dumps(pids, indent=2, ensure_ascii=False), encoding=\"utf-8\")\n    print(f\"Wrote {pids_path}\", flush=True)\n\n    snap = snapshot_folders()\n    snap_path = REPORT_EVIDENCE_DIR / \"pre_test_snapshot.json\"\n    snap_path.write_text(json.dumps(snap, separators=(\",\", \":\"), ensure_ascii=False), encoding=\"utf-8\")\n    print(f\"Wrote {snap_path} ({snap_path.stat().st_size} bytes)\", flush=True)\n    for folder, info in snap[\"folders\"].items():\n        print(f\"  {folder}: {info['dir_count']} dirs, {info['file_count']} files, errors={len(info['errors'])}\", flush=True)\n\n\nif __name__ == \"__main__\":\n    main()\n'@\n[System.IO.File]::WriteAllText(\"$dir\\capture_baseline.py\", $code, [System.Text.UTF8Encoding]::new($false))\n.\\.venv\\Scripts\\python.exe \"$dir\\capture_baseline.py\""
+        ],
+        "create_time": 1796985422.313466
+      },
+      {
+        "pid": 4412,
+        "name": "powershell.exe",
+        "exe": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "cmdline": [
+          "C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          "-noexit",
+          "-command",
+          "try { . \"c:\\Users\\vigne\\AppData\\Local\\Programs\\Antigravity IDE\\resources\\app\\out\\vs\\workbench\\contrib\\terminal\\common\\scripts\\shellIntegration.ps1\" } catch {}"
+        ],
+        "create_time": 1796982487.7682903
+      }
+    ]
+  },
+  "all_tracked_pids": [
+    452,
+    2884,
+    4412,
+    4624,
+    5548,
+    8240,
+    11444,
+    13448,
+    13936,
+    18620,
+    18752,
+    19352,
+    19616,
+    19688,
+    19832,
+    20004,
+    20196,
+    20344,
+    21528,
+    24288
+  ]
+}

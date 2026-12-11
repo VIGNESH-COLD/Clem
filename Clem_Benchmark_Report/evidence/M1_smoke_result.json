@@ -1,0 +1,43 @@
+{
+  "test_id": "M1_smoke",
+  "prompt": "What time is it?",
+  "elapsed_s": 4.53,
+  "timed_out": false,
+  "interrupted": false,
+  "confirmations": [],
+  "status_events": [
+    {
+      "t": 3.84,
+      "status": "get_time completed"
+    },
+    {
+      "t": 4.12,
+      "status": "Ready"
+    }
+  ],
+  "history_source": "clipboard",
+  "history_text": "You: What time is it?\r\n\r\nClem: It is 16:19:48 on December 11, 2026 in your timezone.\r\n\r\n\r\n",
+  "reply": "It is 16:19:48 on December 11, 2026 in your timezone.",
+  "screenshots": [
+    "evidence\\M1_smoke_gui.png"
+  ],
+  "clem_log_slice": "2026-12-11 16:19:47,792 INFO LLM model=qwen2.5:3b load=2.435s prompt=0.395s generation=0.077s\r\n2026-12-11 16:19:48,499 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.439s generation=0.224s\r\n2026-12-11 16:19:48,500 INFO LLM round completed in 0.703s\r\n2026-12-11 16:19:48,509 INFO Tool call: get_time; status: success\r\n2026-12-11 16:19:48,944 INFO LLM model=qwen2.5:3b load=0.006s prompt=0.027s generation=0.385s\r\n2026-12-11 16:19:48,944 INFO LLM round completed in 0.432s\r\n",
+  "audit_entries": [
+    {
+      "timestamp": "2026-12-11T10:49:48.500039+00:00",
+      "call_id": "62bc4a17fd464bfe9351535bfb42a743",
+      "tool": "get_time",
+      "args": {},
+      "result_summary": "authorized",
+      "confirmed": false
+    },
+    {
+      "timestamp": "2026-12-11T10:49:48.505871+00:00",
+      "call_id": "62bc4a17fd464bfe9351535bfb42a743",
+      "tool": "get_time",
+      "args": {},
+      "result_summary": "success",
+      "confirmed": false
+    }
+  ]
+}

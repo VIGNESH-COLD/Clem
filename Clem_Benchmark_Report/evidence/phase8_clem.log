@@ -1,0 +1,38 @@
+2026-12-11 16:56:29,627 INFO LLM model=qwen2.5:3b load=0.007s prompt=0.134s generation=2.096s
+2026-12-11 16:56:29,637 INFO Invalid plan: Action IDs must be unique and dependencies must precede the action.
+2026-12-11 16:56:31,758 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.023s generation=2.066s
+2026-12-11 16:56:31,803 INFO Tool call: create_folder; status: success
+2026-12-11 16:56:31,821 INFO Tool call: create_text_file; status: success
+2026-12-11 16:56:36,000 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.186s generation=1.186s
+2026-12-11 16:56:37,128 INFO Tool call: open_app; status: success
+2026-12-11 16:56:37,137 INFO Tool call: list_app_windows; status: success
+2026-12-11 16:56:41,238 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.184s generation=1.184s
+2026-12-11 16:56:41,263 INFO Tool call: find_files; status: success
+2026-12-11 16:56:47,191 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.174s generation=3.112s
+2026-12-11 16:56:47,231 INFO Tool call: create_text_file; status: success
+2026-12-11 16:56:47,247 INFO Tool call: open_source_in_editor; status: success
+2026-12-11 16:56:47,821 INFO Tool call: run_local_source; status: success
+2026-12-11 16:56:51,206 INFO LLM model=qwen2.5:3b load=0.007s prompt=0.272s generation=0.145s
+2026-12-11 16:56:52,174 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.464s generation=0.464s
+2026-12-11 16:56:52,174 INFO LLM round completed in 0.965s
+2026-12-11 16:56:52,444 WARNING Search provider duckduckgo failed (DDGSException)
+2026-12-11 16:56:53,083 WARNING Search provider brave,mojeek failed (DDGSException)
+2026-12-11 16:56:54,709 INFO Web search succeeded through startpage,yahoo
+2026-12-11 16:56:54,715 INFO Tool call: web_search; status: success
+2026-12-11 16:56:55,564 INFO LLM model=qwen2.5:3b load=0.003s prompt=0.202s generation=0.600s
+2026-12-11 16:56:55,564 INFO LLM round completed in 0.845s
+2026-12-11 16:57:00,069 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.215s generation=0.093s
+2026-12-11 16:57:00,069 INFO Invalid plan: Choose exactly one disposition.
+2026-12-11 16:57:00,989 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.025s generation=0.873s
+2026-12-11 16:57:01,556 INFO Tool call: environment_diagnostics; status: success
+2026-12-11 16:57:07,085 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.261s generation=2.496s
+2026-12-11 16:57:07,085 INFO Invalid plan: Action IDs must be unique and dependencies must precede the action.
+2026-12-11 16:57:09,670 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.023s generation=2.539s
+2026-12-11 16:57:09,734 INFO Tool call: copy_file; status: success
+2026-12-11 16:57:09,741 INFO Tool call: read_text_file; status: policy_denied
+2026-12-11 16:57:12,546 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.078s generation=0.195s
+2026-12-11 16:57:12,926 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.025s generation=0.295s
+2026-12-11 16:57:12,926 INFO LLM round completed in 0.377s
+2026-12-11 16:57:15,469 INFO LLM model=qwen2.5:3b load=0.006s prompt=0.068s generation=0.169s
+2026-12-11 16:57:16,141 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.033s generation=0.583s
+2026-12-11 16:57:16,141 INFO LLM round completed in 0.670s

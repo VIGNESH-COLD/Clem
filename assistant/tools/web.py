@@ -125,8 +125,8 @@ def web_search(query: str, max_results: int = 5) -> str:
             break
     if not results:
         if failures and all(reason == "DNS resolution failed" for reason in failures):
-            raise PolicyError("Web search failed because DNS could not resolve search provider addresses.")
-        raise PolicyError("Web search providers returned no usable results. Check your internet connection, DNS, or try again later.")
+            raise ConnectionError("Web search failed because DNS could not resolve search provider addresses.")
+        raise ConnectionError("Web search providers returned no usable results. Check your internet connection, DNS, or try again later.")
     return web_content(json.dumps(results, ensure_ascii=False))
 
 

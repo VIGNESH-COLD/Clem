@@ -16,7 +16,12 @@ def known_folder(name: str) -> Path:
     if os.name == "nt":
         import winreg
 
-        names = {"Documents": "Personal", "Downloads": "{374DE290-123F-4565-9164-39C4925E467B}", "Desktop": "Desktop"}
+        names = {
+            "Documents": "Personal",
+            "Downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+            "Desktop": "Desktop",
+            "Pictures": "My Pictures",
+        }
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
                 value, _ = winreg.QueryValueEx(key, names[name])

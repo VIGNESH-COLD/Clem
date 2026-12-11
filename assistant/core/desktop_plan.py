@@ -69,11 +69,6 @@ def visual_target(step: Step) -> tuple[str, str] | None:
         return 'notepad', 'Notepad is visible with text in its document area.'
     if step.tool == 'open_notepad_menu':
         return 'notepad', f"Notepad's {step.args['menu']} menu is visibly open."
-    if step.tool == 'resize_app' and step.args['action'] == 'minimize':
-        return None  # Minimized windows are verified by Windows state, not screenshots.
-    name = step.args.get('name')
-    if name in {'notepad', 'calculator'}:
-        return name, f'{name.title()} is visibly open.'
     return None
 
 

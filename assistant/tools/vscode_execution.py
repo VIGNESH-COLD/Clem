@@ -1,5 +1,7 @@
 """Execute an approved source workflow through a dedicated VS Code task terminal."""
+import inspect
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,6 +10,32 @@ import tempfile
 import time
 
 from assistant.tools.registry import ToolErrorResult
+
+
+def clean_electron_env() -> dict[str, str] | None:
+    """Strip inherited Electron/VS Code variables so child VS Code processes do not abort as Node."""
+    keys = [
+        key for key in os.environ
+        if key == "ELECTRON_RUN_AS_NODE" or key.startswith(("VSCODE_", "ANTIGRAVITY_VSCODE_", "ATOM_"))
+    ]
+    if not keys:
+        return None
+    return {key: value for key, value in os.environ.items() if key not in keys}
+
+
+def electron_popen_kwargs(popen_fn, *, vs_code: bool = True) -> dict:
+    if not vs_code:
+        return {}
+    clean = clean_electron_env()
+    if clean is None:
+        return {}
+    try:
+        params = inspect.signature(popen_fn).parameters
+    except (ValueError, TypeError):
+        return {}
+    if "env" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return {"env": clean}
+    return {}
 
 
 def run_in_editor(editor, source, cancelled, timeout=100):
@@ -23,7 +51,10 @@ def run_in_editor(editor, source, cancelled, timeout=100):
         if cancelled():
             return "Error: Request cancelled."
         try:
-            launcher = subprocess.Popen([str(editor), "--new-window", "--extensionDevelopmentPath=" + temp, str(source.parent)])
+            launcher = subprocess.Popen(
+                [str(editor), "--new-window", "--extensionDevelopmentPath=" + temp, str(source.parent)],
+                **electron_popen_kwargs(subprocess.Popen),
+            )
         except FileNotFoundError:
             return "Error: VS Code executable unavailable."
         except PermissionError:

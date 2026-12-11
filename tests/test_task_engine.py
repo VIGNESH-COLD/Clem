@@ -7,6 +7,7 @@ import pytest
 from assistant.config import PROJECT_ROOT, load_config
 from assistant.core.agent import Agent
 from assistant.core.llm import OllamaLLM
+from assistant.core.task_engine import _response_schema, last_execution, run_task, validate_plan
 from assistant.security.audit import AuditLog
 from assistant.security.policy import Policy
 from assistant.tools.files import register_file_tools
@@ -210,3 +211,105 @@ def test_invalid_dependency_prevents_all_effects(tmp_path):
     ]})}}
     assert Agent(llm, registry).reply("Task: Create College and Notes folders").startswith("Error:")
     assert calls == []
+
+
+def test_response_schema_includes_refusal(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit"))
+
+    @registry.tool()
+    def create_folder(path: str):
+        return "Created."
+
+    schema = _response_schema(registry.planning_schemas())
+    assert "refusal" in schema["properties"]
+    assert schema["properties"]["refusal"]["type"] == "string"
+
+
+def test_refusal_plan_sanitizes_truncates_records_and_executes_nothing(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit"))
+    calls = []
+
+    @registry.tool()
+    def create_folder(path: str):
+        calls.append(path)
+        return "Created."
+
+    llm = Mock()
+    llm.chat.return_value = {"message": {"content": json.dumps({
+        "actions": [],
+        "clarification": "",
+        "refusal": "Unsupported\x00\x07\n\t  app\x7f\x9b requested: " + ("x" * 250),
+        "delegate": False,
+    })}}
+    result = run_task("Open Steam", llm, registry, lambda: False, routing=True)
+    assert result.startswith("I can't do that: Unsupported app requested: ")
+    assert len(result) == 200
+    assert not any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in result)
+    assert calls == []
+    record = last_execution.get()["planning"]
+    assert record.status == "failed"
+    assert record.result == result
+    assert record.failure is not None
+    assert record.failure.category == "refusal"
+    assert record.failure.recoverable is False
+
+
+def test_validate_plan_rejects_refusal_in_recovery(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit"))
+    with pytest.raises(ValueError, match="Recovery plans cannot refuse."):
+        validate_plan(json.dumps({"actions": [], "refusal": "Cannot recover."}), registry, recovery=True)
+    with pytest.raises(ValueError, match="Choose exactly one disposition."):
+        validate_plan(
+            json.dumps({
+                "actions": [{"id": "1", "tool": "create_folder", "args": {"path": "Desktop/Study"}}],
+                "refusal": "Cannot do this.",
+            }),
+            registry,
+        )
+
+
+def test_empty_plan_without_refusal_reports_reason(tmp_path):
+    registry = ToolRegistry(audit=AuditLog(tmp_path / "audit"))
+    llm = Mock()
+    llm.chat.return_value = {"message": {"content": json.dumps({
+        "actions": [],
+        "clarification": "",
+        "refusal": "",
+        "delegate": False,
+    })}}
+    result = run_task("Task: Do something", llm, registry, lambda: False)
+    assert result.startswith("Error: Could not build a valid plan (")
+    assert "Choose exactly one disposition." in result
+    assert last_execution.get()["planning"].failure.category == "planning"
+
+
+def test_invalid_args_reports_reason(workspace, tmp_path):
+    config = load_config()
+    policy = Policy(config, roots=[workspace])
+    policy.folders["desktop"] = workspace
+    registry = ToolRegistry(policy=policy, audit=AuditLog(tmp_path / "audit"))
+    register_file_tools(registry, policy, config.file_tools)
+    llm = Mock()
+    llm.chat.return_value = {"message": {"content": json.dumps({
+        "actions": [{"id": "1", "tool": "create_folder", "args": {"wrong": "Desktop/Test"}}],
+    })}}
+    result = run_task("Task: Create folder", llm, registry, lambda: False)
+    assert result.startswith("Error: Could not build a valid plan (")
+    assert "Action args must match the selected tool's required fields and types." in result
+
+
+def test_policy_error_still_reports_security_rejection(workspace, tmp_path):
+    config = load_config()
+    policy = Policy(config, roots=[workspace])
+    policy.folders["desktop"] = workspace
+    registry = ToolRegistry(policy=policy, audit=AuditLog(tmp_path / "audit"))
+    register_file_tools(registry, policy, config.file_tools)
+    llm = Mock()
+    outside = tmp_path / "outside"
+    llm.chat.return_value = {"message": {"content": json.dumps({
+        "actions": [{"id": "1", "tool": "create_folder", "args": {"path": str(outside)}}],
+    })}}
+    result = run_task("Task: Create folder outside workspace", llm, registry, lambda: False)
+    assert result.startswith("Error: Plan rejected by security policy.")
+    assert last_execution.get()["planning"].failure.category == "security"
+    assert not outside.exists()

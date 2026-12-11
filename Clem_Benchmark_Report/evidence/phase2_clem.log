@@ -1,0 +1,36 @@
+2026-12-11 16:40:54,662 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.280s generation=0.977s
+2026-12-11 16:40:54,687 INFO Tool call: find_files; status: success
+2026-12-11 16:40:59,657 INFO LLM model=qwen2.5:3b load=0.010s prompt=0.028s generation=2.363s
+2026-12-11 16:40:59,700 INFO Tool call: create_folder; status: policy_denied
+2026-12-11 16:41:03,770 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.168s generation=1.374s
+2026-12-11 16:41:03,793 INFO Tool call: find_files; status: success
+2026-12-11 16:41:14,166 INFO LLM model=qwen2.5:3b load=0.006s prompt=0.176s generation=7.392s
+2026-12-11 16:41:14,196 INFO Invalid plan: Action IDs must be unique and dependencies must precede the action.
+2026-12-11 16:41:28,119 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.023s generation=13.878s
+2026-12-11 16:41:28,209 INFO Tool call: create_folder; status: success
+2026-12-11 16:41:28,220 INFO Tool call: list_folder; status: success
+2026-12-11 16:41:28,233 INFO Tool call: create_text_file; status: policy_denied
+2026-12-11 16:41:55,295 INFO Clem started
+2026-12-11 16:41:59,722 INFO Local Ollama server ready
+2026-12-11 16:42:01,844 INFO Tamil TTS voice loaded: ta_IN-google-medium
+2026-12-11 16:42:18,064 INFO LLM model=qwen2.5:3b load=2.466s prompt=0.413s generation=9.173s
+2026-12-11 16:42:18,124 INFO Invalid plan: Duplicate file mutation in plan.
+2026-12-11 16:42:34,084 INFO LLM model=qwen2.5:3b load=0.005s prompt=0.023s generation=15.912s
+2026-12-11 16:42:34,126 INFO Invalid plan: Duplicate file mutation in plan.
+2026-12-11 16:42:38,135 INFO LLM model=qwen2.5:3b load=0.003s prompt=0.082s generation=1.229s
+2026-12-11 16:42:43,153 INFO Tool call: find_files; status: success
+2026-12-11 16:42:52,629 INFO LLM model=qwen2.5:3b load=0.013s prompt=0.397s generation=6.374s
+2026-12-11 16:42:52,701 INFO Tool call: create_folder; status: success
+2026-12-11 16:42:52,714 INFO Tool call: create_folder; status: success
+2026-12-11 16:42:52,726 INFO Tool call: create_folder; status: success
+2026-12-11 16:42:52,738 INFO Tool call: create_folder; status: success
+2026-12-11 16:42:52,757 INFO Tool call: create_text_file; status: success
+2026-12-11 16:42:55,643 INFO LLM model=qwen2.5:3b load=0.004s prompt=0.082s generation=0.159s
+2026-12-11 16:44:55,657 ERROR Ollama request failed: inference read timeout [ReadTimeout -> ReadTimeout -> TimeoutError]
+2026-12-11 16:45:05,742 INFO LLM model=qwen2.5:3b load=0.014s prompt=0.092s generation=7.618s
+2026-12-11 16:45:05,810 INFO Tool call: create_folder; status: policy_denied
+2026-12-11 16:45:11,509 INFO LLM model=qwen2.5:3b load=0.012s prompt=0.100s generation=3.030s
+2026-12-11 16:45:12,079 INFO Tool call: open_file; status: success
+2026-12-11 16:45:12,097 INFO Tool call: create_text_file; status: success
+2026-12-11 16:45:16,774 INFO LLM model=qwen2.5:3b load=0.008s prompt=0.366s generation=1.175s
+2026-12-11 16:45:16,793 INFO Tool call: find_files; status: success

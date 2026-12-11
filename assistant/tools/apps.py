@@ -1,13 +1,36 @@
 """Allowlisted Windows desktop applications; no arbitrary commands or arguments."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import psutil
 
 from assistant.security.policy import Policy, PolicyError
-from assistant.tools.registry import ToolRegistry
+from assistant.tools.registry import ToolErrorResult, ToolRegistry
+from assistant.tools.vscode_execution import electron_popen_kwargs
+
+_APP_PACKAGES = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}
+
+
+def _normalize_exe_path(path: Path | str) -> str:
+    try:
+        resolved = Path(path).resolve()
+    except OSError:
+        resolved = Path(os.path.abspath(os.fspath(path)))
+    return os.path.normcase(str(resolved)).casefold()
+
+
+def _settings_executable() -> Path:
+    return Path(os.environ["SystemRoot"]) / "ImmersiveControlPanel" / "SystemSettings.exe"
+
+
+def _is_open_state_expectation(name: str, expected: str, policy: Policy) -> bool:
+    canonical = policy.canonical_app_name(name)
+    names = {re.escape(canonical), re.escape(name.strip().casefold())}
+    pattern = rf"(?:the\s+)?(?:{'|'.join(sorted(names))})(?:\s+(?:app|application|window))?\s+is\s+visibly\s+open[.!]?"
+    return bool(re.fullmatch(pattern, expected.strip().casefold()))
 
 
 def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=None, vision_model: str = 'moondream') -> None:
@@ -26,6 +49,12 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             raise PolicyError("Configured application is not installed.")
         return path
 
+    def _expected_executable(key: str) -> Path | None:
+        if key == "settings":
+            return _settings_executable()
+        value = policy.resolve_app(key)
+        return None if value.startswith("shell:") else executable(key)
+
     def _matches_pid(pid: int, expected: Path | None, package: str | None, package_root: Path) -> bool:
         try:
             image = Path(psutil.Process(pid).exe())
@@ -37,7 +66,32 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             and relative.parts[0].startswith(package + "_")
             and relative.parts[0].endswith("__8wekyb3d8bbwe")
         )
-        return image == expected or packaged
+        return (expected is not None and _normalize_exe_path(image) == _normalize_exe_path(expected)) or packaged
+
+    def _matched_window_pid(
+        hwnd: int,
+        pid: int,
+        expected: Path | None,
+        package: str | None,
+        package_root: Path,
+        win32gui,
+        win32process,
+    ) -> int | None:
+        if _matches_pid(pid, expected, package, package_root):
+            return pid
+        try:
+            image_name = Path(psutil.Process(pid).exe()).name.casefold()
+        except (psutil.Error, OSError):
+            image_name = ""
+        if image_name != "applicationframehost.exe":
+            return None
+        children: list[int] = []
+        win32gui.EnumChildWindows(hwnd, lambda child, _: children.append(child) or True, None)
+        for child in children:
+            _, child_pid = win32process.GetWindowThreadProcessId(child)
+            if child_pid != pid and _matches_pid(child_pid, expected, package, package_root):
+                return child_pid
+        return None
 
     class _NativeWindow:
         def __init__(self, hwnd: int, pid: int):
@@ -115,9 +169,8 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         from pywinauto import Desktop
 
         key = policy.canonical_app_name(name)
-        value = policy.resolve_app(key)
-        expected = None if value.startswith("shell:") else executable(key)
-        package = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}.get(key)
+        expected = _expected_executable(key)
+        package = _APP_PACKAGES.get(key)
         package_root = Path(os.environ["ProgramFiles"]) / "WindowsApps"
 
         desktop = Desktop(backend="uia")
@@ -133,21 +186,9 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
                     if not win32gui.IsWindowVisible(hwnd):
                         continue
                     _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                    if _matches_pid(pid, expected, package, package_root):
-                        matched.append(_NativeWindow(hwnd, pid))
-                        continue
-                    try:
-                        image_name = Path(psutil.Process(pid).exe()).name.casefold()
-                    except (psutil.Error, OSError):
-                        image_name = ""
-                    if image_name == "applicationframehost.exe":
-                        children: list[int] = []
-                        win32gui.EnumChildWindows(hwnd, lambda child, _: children.append(child) or True, None)
-                        for child in children:
-                            _, child_pid = win32process.GetWindowThreadProcessId(child)
-                            if child_pid != pid and _matches_pid(child_pid, expected, package, package_root):
-                                matched.append(_NativeWindow(hwnd, child_pid))
-                                break
+                    matched_pid = _matched_window_pid(hwnd, pid, expected, package, package_root, win32gui, win32process)
+                    if matched_pid is not None:
+                        matched.append(_NativeWindow(hwnd, matched_pid))
                 except (psutil.Error, OSError, pywintypes.error):
                     continue
             if matched:
@@ -169,6 +210,8 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         import pyautogui as gui
         import win32gui
 
+        if policy.canonical_app_name(name) == "settings":
+            raise PolicyError("Windows Settings cannot be modified or controlled.")
         window = next((item for item in app_windows(name) if item.handle == hwnd
                        and item.process_id() == pid and item.is_visible()), None)
         if window is None:
@@ -218,7 +261,8 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         """Assess a visible Notepad or Calculator window locally; no desktop input."""
         if policy.canonical_app_name(name) not in {'notepad', 'calculator'} or len(expected) > 500:
             raise PolicyError('Visual verification supports Notepad and Calculator only.')
-        if vision_client is None:
+        open_only = _is_open_state_expectation(name, expected, policy)
+        if not open_only and vision_client is None:
             raise PolicyError('Local vision model unavailable.')
         from time import monotonic, sleep
         deadline = monotonic() + 3
@@ -233,6 +277,8 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             sleep(0.15)
         if registry.cancellation.get()():
             raise PolicyError('Request cancelled.')
+        if open_only:
+            return 'MATCH'
         from assistant.tools.desktop import verify_visible_image
         image = windows[0].capture_as_image()
         if image is None or registry.cancellation.get()():
@@ -241,6 +287,16 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
 
     def _has_running_process(name: str) -> bool:
         key = policy.canonical_app_name(name)
+        if key == "settings":
+            expected_path = _normalize_exe_path(_settings_executable())
+            for proc in psutil.process_iter(["exe"]):
+                try:
+                    exe = proc.info.get("exe") if "exe" in proc.info else (proc.exe() if hasattr(proc, "exe") else None)
+                    if exe and _normalize_exe_path(exe) == expected_path:
+                        return True
+                except (psutil.Error, OSError):
+                    continue
+            return False
         value = policy.resolve_app(key)
         target_name = "calculatorapp.exe" if key == "calculator" else Path(os.path.expandvars(value)).name.casefold()
         for proc in psutil.process_iter(["name"]):
@@ -277,7 +333,11 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
                 sleep(0.05)
             return f"Error: {name} did not open a visible window or running process."
 
-        process = subprocess.Popen([str(executable(name))], shell=False)
+        process = subprocess.Popen(
+            [str(executable(name))],
+            shell=False,
+            **electron_popen_kwargs(subprocess.Popen, vs_code=(name == "vs code")),
+        )
         if getattr(process, "pid", 0) <= 0 and not hasattr(process, "poll"):
             launched.setdefault(name, [])
             return f"Opened {name.strip().casefold()}."
@@ -290,20 +350,25 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         except psutil.Error:
             pass
 
-        deadline = monotonic() + 3.0
+        wait_seconds = 8.0 if name == "vs code" else 3.0
+        max_polls = int(wait_seconds / 0.05) + 1
+        deadline = monotonic() + wait_seconds
+        polls = 0
         while True:
             if registry.cancellation.get()():
                 return "Error: Request cancelled."
+            polls += 1
             exit_code = process.poll() if hasattr(process, "poll") else None
             if exit_code not in (None, 0):
                 return f"Error: {name} exited with status 0x{exit_code & 0xffffffff:08X}."
             if any(w.is_visible() for w in app_windows(name)):
                 return f"Opened {name.strip().casefold()}."
-            if exit_code is None and monotonic() >= deadline:
+            now = monotonic()
+            if exit_code is None and (now >= deadline or polls >= max_polls):
                 return f"Opened {name.strip().casefold()}."
             if exit_code == 0 and _has_running_process(name):
                 return f"Opened {name.strip().casefold()}."
-            if monotonic() >= deadline:
+            if now >= deadline or polls >= max_polls:
                 return f"Error: {name} exited without opening a visible window or running process."
             sleep(0.05)
 
@@ -393,7 +458,11 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         target = policy.resolve_path(path)
         if not target.is_file() or target.suffix.casefold() not in {".txt", ".md", ".java", ".py", ".c", ".cpp", ".h", ".js", ".html", ".css"}:
             raise PolicyError("Open an existing supported source or text file.")
-        process = subprocess.Popen([str(executable("vs code")), str(target)], shell=False)
+        process = subprocess.Popen(
+            [str(executable("vs code")), str(target)],
+            shell=False,
+            **electron_popen_kwargs(subprocess.Popen),
+        )
         if process.poll() not in (None, 0):
             raise PolicyError("VS Code refused the launch request.")
         return f"Requested VS Code to open: {target}"
@@ -410,7 +479,10 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         target = policy.resolve_path(path)
         if not target.is_dir():
             raise PolicyError("Project folder does not exist.")
-        process = subprocess.Popen([str(executable("vs code")), "--reuse-window", str(target)])
+        process = subprocess.Popen(
+            [str(executable("vs code")), "--reuse-window", str(target)],
+            **electron_popen_kwargs(subprocess.Popen),
+        )
         if process.poll() not in (None, 0):
             raise PolicyError("VS Code refused the launch request.")
         return f"Requested VS Code to open: {target}"
@@ -540,9 +612,8 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             except (psutil.Error, OSError):
                 continue
         # Browsers and packaged apps may hand the launch to another process.
-        value = policy.resolve_app(key)
-        expected = None if value.startswith("shell:") else executable(key)
-        package = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}.get(key)
+        expected = _expected_executable(key)
+        package = _APP_PACKAGES.get(key)
         package_root = Path(os.environ["ProgramFiles"]) / "WindowsApps"
         windows = []
         handles = []
@@ -552,15 +623,7 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
                 if not win32gui.IsWindowVisible(hwnd):
                     continue
                 _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                if pid in pids:
-                    windows.append((hwnd, pid))
-                    continue
-                image = Path(psutil.Process(pid).exe())
-                relative = image.relative_to(package_root) if image.is_relative_to(package_root) else None
-                packaged = (package and relative and relative.parts and
-                            relative.parts[0].startswith(package + "_") and
-                            relative.parts[0].endswith("__8wekyb3d8bbwe"))
-                if image == expected or packaged:
+                if pid in pids or _matched_window_pid(hwnd, pid, expected, package, package_root, win32gui, win32process) is not None:
                     windows.append((hwnd, pid))
             except (psutil.Error, OSError, pywintypes.error):
                 continue
@@ -622,7 +685,7 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
                                     env={**os.environ, "CLEM_START_NAME": name}, capture_output=True,
                                     encoding="utf-8", timeout=30, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
             if not result.stdout.strip():
-                return f"No Windows Start menu entry named {name} was found."
+                return ToolErrorResult(f"Error: No Windows Start menu entry named {name} was found.", "missing_resource")
             app_id = json.loads(result.stdout)
             explorer = Path(os.environ["SystemRoot"]) / "explorer.exe"
             subprocess.Popen([str(explorer), "shell:AppsFolder" + chr(92) + app_id])
@@ -641,13 +704,21 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         import json
 
         names: set[str] = set()
-        for process in psutil.process_iter(["name"]):
+        exes: set[str] = set()
+        attrs = ["name", "exe"] if "settings" in policy.apps else ["name"]
+        for process in psutil.process_iter(attrs):
             try:
-                if process.info["name"]:
+                if process.info.get("name"):
                     names.add(process.info["name"].casefold())
-            except psutil.Error:
+                exe = process.info.get("exe") if "exe" in process.info else (process.exe() if hasattr(process, "exe") else None)
+                if exe:
+                    exes.add(_normalize_exe_path(exe))
+            except (psutil.Error, OSError):
                 continue
-        matches = [name for name, value in policy.apps.items() if Path(value).name.casefold() in names]
+        matches = [name for name, value in policy.apps.items()
+                   if not value.startswith("shell:") and Path(value).name.casefold() in names]
         if "calculator" in policy.apps and "calculatorapp.exe" in names:
             matches.append("calculator")
+        if "settings" in policy.apps and _normalize_exe_path(_settings_executable()) in exes:
+            matches.append("settings")
         return json.dumps(sorted(set(matches)))

@@ -83,17 +83,32 @@ class OllamaLLM:
                 logger.error("Ollama request failed: %s", diagnostic(error))
                 raise
 
-    def chat(self, messages: list[dict], tools: list[dict], *, stream: bool = False, response_schema=None) -> Any:
-        response = self._request(self.client.chat,
-            model=self.settings.model, messages=messages, tools=tools,
-            options={"num_ctx": self.settings.num_ctx,
-                     "temperature": 0 if response_schema else self.settings.temperature},
-            keep_alive=self.settings.keep_alive, stream=stream,
-            **({"format": response_schema} if response_schema else {}),
-        )
+    def chat(self, messages: list[dict], tools: list[dict], *, stream: bool = False,
+             response_schema=None, model: str | None = None) -> Any:
+        selected_model = model or self.settings.model
+        extra = {"format": response_schema} if response_schema else {}
+        options = {"num_ctx": self.settings.num_ctx,
+                   "temperature": 0 if response_schema else self.settings.temperature}
+        try:
+            response = self._request(
+                self.client.chat,
+                model=selected_model, messages=messages, tools=tools,
+                options=options, keep_alive=self.settings.keep_alive, stream=stream, **extra,
+            )
+        except ResponseError as error:
+            if selected_model == self.settings.model or getattr(error, "status_code", None) != 404:
+                raise
+            logger.warning("Configured planner model %s unavailable; falling back to %s",
+                           selected_model, self.settings.model)
+            selected_model = self.settings.model
+            response = self._request(
+                self.client.chat,
+                model=selected_model, messages=messages, tools=tools,
+                options=options, keep_alive=self.settings.keep_alive, stream=stream, **extra,
+            )
         if stream:
             return self._stream_with_metrics(response)
-        self._log_metrics(response)
+        self._log_metrics(response, selected_model)
         return response
 
     def warm(self) -> None:
@@ -112,7 +127,7 @@ class OllamaLLM:
             logger.error("Ollama response stream failed: %s", diagnostic(error))
             raise
 
-    def _log_metrics(self, response: Any) -> None:
+    def _log_metrics(self, response: Any, model: str | None = None) -> None:
         metrics = [response.get(key) for key in ("load_duration", "prompt_eval_duration", "eval_duration")]
         if all(isinstance(value, (int, float)) for value in metrics):
-            logger.info("LLM model=%s load=%.3fs prompt=%.3fs generation=%.3fs", self.settings.model, *(value / 1e9 for value in metrics))
+            logger.info("LLM model=%s load=%.3fs prompt=%.3fs generation=%.3fs", model or self.settings.model, *(value / 1e9 for value in metrics))

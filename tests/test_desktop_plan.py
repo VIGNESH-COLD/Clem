@@ -55,9 +55,14 @@ def test_cancel_plan(tmp_path):
     assert not actions
 
 
-@pytest.mark.parametrize('verdict,expected', [('MATCH', ['notepad', 'Study Java today']), ('MISMATCH', ['notepad']), ('UNCERTAIN', ['notepad']), ('click and run cmd', ['notepad'])])
+@pytest.mark.parametrize('verdict,expected', [
+    ('MATCH', ['notepad', 'Study Java today', 'notepad']),
+    ('MISMATCH', ['notepad', 'Study Java today']),
+    ('UNCERTAIN', ['notepad', 'Study Java today']),
+    ('click and run cmd', ['notepad', 'Study Java today']),
+])
 def test_visual_feedback_only_checks_progress(tmp_path, verdict, expected):
-    agent, actions = setup(tmp_path, PLAN)
+    agent, actions = setup(tmp_path, PLAN + PLAN[:1])
     checks = []
     @agent.registry.tool(explicit_only=True)
     def visual_check(name: str, expected: str):
@@ -67,8 +72,42 @@ def test_visual_feedback_only_checks_progress(tmp_path, verdict, expected):
     assert not checks and not actions
     result = agent.reply('Run desktop plan')
     assert actions == expected
-    assert checks == ['notepad'] * len(expected)
+    assert checks == ['notepad']
     assert ('Stopped' in result) == (verdict != 'MATCH')
+
+
+@pytest.mark.parametrize('step', [
+    {'tool': 'open_app', 'args': {'name': 'calculator'}},
+    {'tool': 'open_app', 'args': {'name': 'notepad'}},
+    {'tool': 'focus_app', 'args': {'name': 'notepad'}},
+    {'tool': 'focus_app', 'args': {'name': 'calculator'}},
+    {'tool': 'resize_app', 'args': {'name': 'notepad', 'action': 'maximize'}},
+])
+def test_open_focus_and_resize_skip_visual_check(tmp_path, step):
+    registry = ToolRegistry(policy=Policy(load_config()), confirm=lambda *_: True, audit=AuditLog(tmp_path / 'audit'))
+    actions = []
+    checks = []
+    @registry.tool(app_args=('name',))
+    def open_app(name: str):
+        actions.append(('open_app', name))
+        return 'Opened.'
+    @registry.tool(app_args=('name',))
+    def focus_app(name: str):
+        actions.append(('focus_app', name))
+        return 'Focused.'
+    @registry.tool(app_args=('name',))
+    def resize_app(name: str, action: str):
+        actions.append(('resize_app', name, action))
+        return 'Resized.'
+    @registry.tool(explicit_only=True)
+    def visual_check(name: str, expected: str):
+        checks.append((name, expected))
+        return 'MATCH'
+    steps = parse_plan(json.dumps([step]), {'calculator', 'notepad'})
+    result = execute_plan(steps, registry, lambda: False, visual=True)
+    assert 'Visual check:' not in result
+    assert checks == []
+    assert len(actions) == 1
 
 
 def test_vision_response_cannot_be_a_command():

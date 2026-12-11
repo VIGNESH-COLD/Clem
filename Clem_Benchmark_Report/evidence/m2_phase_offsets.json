@@ -1,0 +1,14 @@
+{
+  "phase1": {
+    "clem_start": 12283,
+    "audit_start": 672299
+  },
+  "phase2": {
+    "clem_start": 14382,
+    "audit_start": 678873
+  },
+  "phase3": {
+    "clem_start": 17341,
+    "audit_start": 685905
+  }
+}

@@ -2,9 +2,10 @@
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import json
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from assistant.security.policy import PolicyError
+from assistant.tools.pathutil import unique_path
 from assistant.tools.registry import ToolErrorResult
 from assistant.tools.web import validate_url
 from assistant.tools.browser_relevance import relevant_url
@@ -13,6 +14,54 @@ from assistant.tools.browser_relevance import relevant_url
 def register_browser_tools(registry):
     worker = ThreadPoolExecutor(max_workers=1)
     engine = browser = page = chrome = None
+
+    def _is_closed_error(error: Exception) -> bool:
+        text = str(error).casefold()
+        return "TargetClosed" in type(error).__name__ or "has been closed" in text or "target closed" in text
+
+    def _is_captcha_page(current_page) -> bool:
+        url = str(getattr(current_page, "url", "") or "")
+        path = urlsplit(url).path.casefold()
+        if path == "/sorry" or path.startswith("/sorry/"):
+            return True
+        title = current_page.title() if hasattr(current_page, "title") else ""
+        return isinstance(title, str) and any(marker in title.casefold() for marker in ("unusual traffic", "sorry...", "recaptcha"))
+
+    def _reset_browser(reset_engine: bool = False) -> None:
+        nonlocal engine, browser, page
+        for obj in (page, browser):
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception:
+                    pass
+        page = None
+        browser = None
+        if reset_engine and engine is not None:
+            try:
+                engine.stop()
+            except Exception:
+                pass
+            engine = None
+
+    def _open_page(sync_playwright):
+        nonlocal engine, browser, page
+        if engine is None:
+            engine = sync_playwright().start()
+        if browser is None or not browser.is_connected():
+            try:
+                browser = engine.chromium.launch(channel="chrome", headless=False)
+            except Exception:
+                try:
+                    browser = engine.chromium.launch(headless=False)
+                except Exception as error:
+                    if not _is_closed_error(error):
+                        raise
+                    _reset_browser(reset_engine=True)
+                    engine = sync_playwright().start()
+                    browser = engine.chromium.launch(headless=False)
+        page = browser.new_page(accept_downloads=False)
+        page.set_default_timeout(10000)
 
     def interact(action, target, value=""):
         nonlocal engine, browser, page, chrome
@@ -30,39 +79,56 @@ def register_browser_tools(registry):
                     return ToolErrorResult("Error: No active browser page.", "application_state")
                 chrome = ChromeTab()
             return chrome.interact(action, target, value)
-        if page is None or page.is_closed():
+        try:
+            needs_page = page is None or page.is_closed() or browser is None or not browser.is_connected()
+        except Exception:
+            needs_page = True
+        if needs_page:
             if action not in {"visit", "search"}:
+                _reset_browser()
                 return ToolErrorResult("Error: No active browser page.", "application_state")
-            if engine is None:
-                engine = sync_playwright().start()
-            if browser is None or not browser.is_connected():
-                try:
-                    browser = engine.chromium.launch(channel="chrome", headless=False)
-                except Exception:
-                    browser = engine.chromium.launch(headless=False)
-            page = browser.new_page(accept_downloads=False)
-            page.set_default_timeout(10000)
+            _reset_browser()
+            _open_page(sync_playwright)
+        def _goto(url: str, fail_message: str, *, retry_closed: bool = False):
+            try:
+                response = page.goto(url, wait_until="domcontentloaded")
+            except Exception as error:
+                if not (retry_closed and _is_closed_error(error)):
+                    raise
+                _reset_browser()
+                _open_page(sync_playwright)
+                response = page.goto(url, wait_until="domcontentloaded")
+            if response is None or not response.ok:
+                return fail_message
+            if _is_captcha_page(page):
+                return ToolErrorResult("Error: Search page blocked by CAPTCHA verification.", "network")
+            return None
+
         if action in {"visit", "search"}:
             url = target if action == "visit" else "https://www.google.com/search?" + urlencode({"q": target})
             validate_url(url)
-            response = page.goto(url, wait_until="domcontentloaded")
-            if response is None or not response.ok:
-                return "Error: Browser navigation failed."
+            nav_error = _goto(url, "Error: Browser navigation failed.", retry_closed=True)
+            if nav_error is not None:
+                return nav_error
         elif action == "screenshot":
             validate_url(page.url)
+            target_path = Path(target)
+            if not target_path.parent.is_dir():
+                raise PolicyError("Choose a screenshot filename inside an existing allowed folder.")
+            save_path = unique_path(target_path)
             data = page.screenshot(type="png")
-            with Path(target).open("xb") as stream:
+            with save_path.open("xb") as stream:
                 stream.write(data)
-            return f"Saved browser screenshot: {target}"
+            return f"Saved browser screenshot: {save_path}"
         elif action == "relevant":
             candidates = page.locator("a:has(h3)").evaluate_all(
                 "links => links.map(a => ({title:a.innerText,url:a.href}))")
             url = relevant_url(target, candidates)
             if not url:
                 return "Error: No sufficiently relevant search result."
-            response = page.goto(url, wait_until="domcontentloaded")
-            if response is None or not response.ok:
-                return "Error: Result navigation failed."
+            nav_error = _goto(url, "Error: Result navigation failed.")
+            if nav_error is not None:
+                return nav_error
             validate_url(page.url)
         elif action == "result":
             if not target.isdecimal() or not 1 <= int(target) <= 20:
@@ -70,9 +136,9 @@ def register_browser_tools(registry):
             link = page.locator("a:has(h3)").nth(int(target) - 1)
             url = link.get_attribute("href")
             validate_url(url or "")
-            response = page.goto(url, wait_until="domcontentloaded")
-            if response is None or not response.ok:
-                return "Error: Result navigation failed."
+            nav_error = _goto(url, "Error: Result navigation failed.")
+            if nav_error is not None:
+                return nav_error
         elif action == "read":
             validate_url(page.url)
             return page.locator("body").inner_text()[:12000]
@@ -115,7 +181,7 @@ def register_browser_tools(registry):
                 category = "network"
             return ToolErrorResult(f"Error: Browser action failed ({type(error).__name__}).", category, error)
 
-    @registry.tool(explicit_only=True)
+    @registry.tool()
     def browse_page(action: str, target: str) -> str:
         """Navigate, search, or read a visible browser page."""
         if action not in {"visit", "search", "read", "result", "relevant"}:
@@ -132,6 +198,11 @@ def register_browser_tools(registry):
     @registry.tool(explicit_only=True, path_args=("path",), desktop_args=("path",))
     def browser_screenshot(path: str) -> str:
         """Save the current browser view as a new PNG."""
-        if Path(path).suffix.lower() != ".png":
+        target = Path(path)
+        if target.suffix.lower() != ".png":
             return "Error: Specify a new PNG filename."
-        return dispatch("screenshot", path)
+        if not target.parent.is_dir():
+            raise PolicyError("Choose a screenshot filename inside an existing allowed folder.")
+        if registry.cancellation.get()():
+            raise PolicyError("Request cancelled.")
+        return dispatch("screenshot", str(target))

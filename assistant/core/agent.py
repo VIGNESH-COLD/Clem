@@ -8,12 +8,32 @@ from html import unescape
 from pathlib import Path
 from time import perf_counter
 
-from assistant.core.task_engine import last_execution, run_task
+from assistant.core.task_engine import last_execution, run_direct_action, run_task
 from assistant.core.task_failure import SOURCE_EXECUTION_TOOLS, process_rows
 from assistant.core.prompts import SYSTEM_PROMPT
 from assistant.core.desktop_plan import make_plan, preview, execute_plan
+from assistant.security.policy import PolicyError
 from assistant.tools.terminal_manager import terminal_request
 from assistant.tools.registry import RequestExecution, ToolRegistry
+
+_SOURCE_FILLER = (
+    r"(?:(?:the|my)\s+(?:(?:python|java|javascript|js|c\+\+|cpp|c)\s+)?"
+    r"(?:script|file|program|source(?:\s+file)?)\s+(?:(?:at|in|from)\s+)?)?"
+)
+_TAINTED_READ_TOOLS = frozenset({
+    "web_search", "fetch_page", "browse_page", "read_text_file", "read_pdf_text",
+    "find_files", "search_text_in_files", "list_folder", "list_folder_details",
+    "find_duplicate_files", "environment_diagnostics",
+})
+_TAINTED_CONFIRM_TOOLS = frozenset({
+    "create_folder", "create_text_file", "edit_text_file", "copy_file",
+    "capture_desktop_screenshot", "run_local_source", "run_java_project",
+    "fetch_page", "browse_page",
+})
+_TAINT_CONTINUATION_RE = re.compile(
+    r"\b(?:create|write|edit|patch|fix|save|build|generate|make|run|execute|compile|test|set up|setup|compare|research)\b",
+    re.I,
+)
 
 logger = logging.getLogger("clem")
 
@@ -78,6 +98,21 @@ class Agent:
             self.registry.execution.reset(execution_token)
             self.registry.progress.reset(progress_token)
             self.registry.cancellation.reset(token)
+
+    def _execute_recoverable_write(self, tool_name: str, args: dict, text: str, cancelled: Callable[[], bool]) -> str:
+        if self.llm is not None and self.registry._policy is not None and any(
+            s["name"] == tool_name for s in self.registry.planning_schemas()
+        ):
+            try:
+                resolved = self.registry.resolve_tool_path(tool_name, "path", args["path"])
+            except PolicyError:
+                resolved = None
+            if resolved is not None and not resolved.parent.exists():
+                result = run_direct_action(tool_name, args, text, self.llm, self.registry, cancelled)
+                self.previous_task = text
+                self.last_task_state = last_execution.get()
+                return result
+        return self.registry.execute(tool_name, args)
 
     def _run_task(self, text, cancelled, *, routing=False):
         request = text
@@ -167,19 +202,23 @@ class Agent:
             tool = process_request[1].lower() + "_app"
             if self.registry.is_explicit_only(tool):
                 return self.registry.execute(tool, {"name": process_request[2]})
-        search = re.fullmatch(r"(?:please )?open chrome[, ]+(?:and )?search (?:the web )?for (.+?)(?: and open (?:a relevant|the first) result)?[.!]?", text.strip(), re.I)
-        if search and self.registry.is_explicit_only("browse_page"):
+        search = re.fullmatch(
+            r"(?:please\s+)?open\s+(?:google\s+)?chrome[, ]+(?:and\s+)?search\s+(?:the\s+web\s+)?(?:for\s+)?(.+?)\s+and\s+open\s+(a\s+relevant|the\s+first)\s+result[.!]?",
+            text.strip(),
+            re.I,
+        )
+        if search and self.registry.has_tool("browse_page"):
             result = self.registry.execute("browse_page", {"action": "search", "target": search[1]})
-            if result.startswith("Error:") or cancelled() or not re.search(r" and open (?:a relevant|the first) result[.!]?$", text.strip(), re.I):
+            if result.startswith("Error:") or cancelled():
                 return result
-            if re.search(r" and open a relevant result[.!?]?$", text.strip(), re.I):
+            if "relevant" in search[2].casefold():
                 return self.registry.execute("browse_page", {"action": "relevant", "target": search[1]})
             return self.registry.execute("browse_page", {"action": "result", "target": "1"})
         screenshot = re.fullmatch(r"browser screenshot (.+\.png)", text.strip(), re.I)
         if screenshot and self.registry.is_explicit_only("browser_screenshot"):
             return self.registry.execute("browser_screenshot", {"path": screenshot[1]})
         browse = re.fullmatch(r"browser (visit|search|read|result|link|button|submit|fill)(?: (.+))?", text.strip(), re.I)
-        if browse and self.registry.is_explicit_only("browse_page"):
+        if browse and self.registry.has_tool("browse_page"):
             action = browse[1].lower()
             target = browse[2] or ""
             if action in {"visit", "search", "read", "result"}:
@@ -193,12 +232,18 @@ class Agent:
             if not java_project[1]:
                 return "Which project folder should I run? For example, run Java project Desktop/MyProject."
             return self.registry.execute("run_java_project", {"path": java_project[1]})
-        editor_run = re.fullmatch(r"(?:run|execute|compile and run) (.+?\.(?:py|java|js|c|cc|cpp|cxx)) in vs\s*code[.!]?", text.strip(), re.I)
-        if editor_run and self.registry.is_explicit_only("run_editor_source"):
-            return self.registry.execute("run_editor_source", {"path": editor_run[1]})
-        source_run = re.fullmatch(r"(?:run|execute|compile and run) (.+?\.(?:py|java|js|c|cc|cpp|cxx))[.!]?", text.strip(), re.I)
-        if source_run and self.registry.is_explicit_only("run_local_source"):
-            return self.registry.execute("run_local_source", {"path": source_run[1]})
+        editor_run = re.fullmatch(
+            rf"(?:run|execute|compile and run)\s+{_SOURCE_FILLER}(.+?\.(?:py|java|js|c|cc|cpp|cxx))\s+in\s+vs\s*code[.!]?",
+            text.strip(), re.I,
+        )
+        if editor_run and self.registry.is_explicit_only("run_editor_source") and not re.search(r"\s+(?:and|then)\s+", editor_run[1], re.I):
+            return self.registry.execute("run_editor_source", {"path": editor_run[1].strip().strip('"').strip("'")})
+        source_run = re.fullmatch(
+            rf"(?:run|execute|compile and run)\s+{_SOURCE_FILLER}(.+?\.(?:py|java|js|c|cc|cpp|cxx))[.!]?",
+            text.strip(), re.I,
+        )
+        if source_run and self.registry.is_explicit_only("run_local_source") and not re.search(r"\s+(?:and|then)\s+", source_run[1], re.I):
+            return self.registry.execute("run_local_source", {"path": source_run[1].strip().strip('"').strip("'")})
         install = re.fullmatch(r"install ([a-zA-Z0-9][\w.-]*?) (?:using|with) pip[.!]?", text.strip(), re.I)
         if install and self.registry.is_explicit_only("install_python_package"):
             return self.registry.execute("install_python_package", {"package": install[1]})
@@ -226,7 +271,11 @@ class Agent:
         if len(self.messages) > 21:
             self.messages[:] = self.messages[:1] + self.messages[-20:]
         google = re.fullmatch(r"(?:search google for|google search for|search on google for|open google and search for|open google and search)\s+(.+)", text.strip(), re.I)
-        browser = re.fullmatch(r"(?:please\s+)?open\s+(?:google\s+)?chrome\s+and\s+(?:search(?:\s+for)?|visit|go\s+to|open)\s+(.+)", text.strip(), re.I)
+        browser = re.fullmatch(
+            r"(?:please\s+)?open\s+(?:google\s+)?chrome[, ]+(?:and\s+)?(?:search(?:\s+the\s+web)?(?:\s+for)?|visit|go\s+to|open)\s+(.+?)[.!]?",
+            text.strip(),
+            re.I,
+        )
         if browser and self.registry.is_explicit_only("open_chrome_target"):
             return self.registry.execute("open_chrome_target", {"target": browser.group(1)})
         if google and self.registry.is_explicit_only("open_google_search"):
@@ -241,6 +290,10 @@ class Agent:
         if folder_command:
             verb, explicit_folder, raw_name = folder_command.groups()
             name = raw_name.strip().removeprefix("(").removesuffix(")").strip()
+            if verb.casefold() in {"delete", "remove", "recycle"} and name.casefold() in {"desktop", "documents", "downloads", "pictures"} and any(
+                schema["function"]["name"] == "delete_folder" for schema in self.registry.get_tool_schemas()
+            ):
+                return self.registry.execute("delete_folder", {"path": name})
             if name and name.casefold() != "desktop" and name not in {".", ".."}:
                 path = f"Desktop/{name}"
                 if verb.casefold() == "open" and explicit_folder and self.registry.is_explicit_only("open_requested_file"):
@@ -287,23 +340,26 @@ class Agent:
             raw_path, file_content = text_file.groups()
             target_path = raw_path.strip().strip('"').strip("'")
             if target_path and not re.search(r"\s+(?:and|then)\s+", target_path, re.I):
-                return self.registry.execute("create_text_file", {"path": target_path, "content": file_content})
+                return self._execute_recoverable_write("create_text_file", {"path": target_path, "content": file_content}, text, cancelled)
         explicit_folder_path = re.fullmatch(
-            r"(?:create|make) (?:a )?(?:new )?folder (?:at )?([a-zA-Z]:[/\\].+|(?:desktop|documents|downloads|data)[/\\].+?)[.!]?",
+            r"(?:create|make) (?:a )?(?:new )?folder (?:at )?([a-zA-Z]:[/\\].+|(?:desktop|documents|downloads|pictures|data)[/\\].+?)[.!]?",
             text.strip(), re.I,
         )
         if explicit_folder_path and any(s["function"]["name"] == "create_folder" for s in self.registry.get_tool_schemas()):
             target_path = explicit_folder_path.group(1).strip().strip('"').strip("'")
             if target_path and not re.search(r"\s+(?:and|then)\s+", target_path, re.I):
-                return self.registry.execute("create_folder", {"path": target_path})
-        folder = re.fullmatch(r"(?:create|make) (?:a )?folder (?:named |called )?(.+?) (?:on|in) (?:my |the )?(desktop|documents|downloads)[.!]?", text.strip(), re.I)
+                return self._execute_recoverable_write("create_folder", {"path": target_path}, text, cancelled)
+        folder = re.fullmatch(r"(?:create|make) (?:a )?(?:new )?folder (?:named |called )?(.+?) (?:in|inside|under|on|at) (?:my |the )?(.+?)[.!]?", text.strip(), re.I)
         if folder and any(s["function"]["name"] == "create_folder" for s in self.registry.get_tool_schemas()):
-            name, location = folder.groups()
-            if not name.strip() or any(c in name for c in '/\\:') or name.strip() in {'.', '..'}:
-                return "Specify a single folder name."
-            return self.registry.execute("create_folder", {"path": f"{location}/{name.strip()}"})
+            name, raw_location = folder.groups()
+            location = raw_location.strip().strip('"').strip("'").rstrip("/\\")
+            nested_root = re.match(r"^(?:[a-zA-Z]:[/\\]|(?:desktop|documents|downloads|pictures|data)(?:[/\\].+)?)$", location, re.I)
+            if not re.search(r"\s+(?:and|then)\s+", name + " " + location, re.I) and nested_root:
+                if not name.strip() or any(c in name for c in '/\\:') or name.strip() in {'.', '..'}:
+                    return "Specify a single folder name."
+                return self._execute_recoverable_write("create_folder", {"path": f"{location}/{name.strip()}"}, text, cancelled)
         default_folder = re.fullmatch(r"(?:create|make) (?:a )?folder (?:named|called) (.+?)[.!]?", text.strip(), re.I)
-        if default_folder and not re.search(r"\b(?:in|on|and|then)\b", default_folder.group(1), re.I) and any(s["function"]["name"] == "create_folder" for s in self.registry.get_tool_schemas()):
+        if default_folder and not re.search(r"\b(?:in|inside|under|on|at|and|then)\b", default_folder.group(1), re.I) and any(s["function"]["name"] == "create_folder" for s in self.registry.get_tool_schemas()):
             name = default_folder.group(1).strip()
             if not name or any(c in name for c in '/\\:') or name in {'.', '..'}:
                 return "Specify a single folder name."
@@ -409,7 +465,7 @@ class Agent:
             else:
                 target = target.removeprefix("the ").strip()
             return self.registry.execute("close_app", {"name": target})
-        folder_command = re.fullmatch(r"open\s+(?:(?:my|the)\s+)?(downloads|documents|desktop)(?:\s+folder)?[.!]?", text.strip(), re.IGNORECASE)
+        folder_command = re.fullmatch(r"open\s+(?:(?:my|the)\s+)?(downloads|documents|desktop|pictures)(?:\s+folder)?[.!]?", text.strip(), re.IGNORECASE)
         if folder_command and any(schema["function"]["name"] == "open_file" for schema in self.registry.get_tool_schemas()):
             folder = folder_command.group(1).casefold()
             name = "open_requested_file" if self.registry.is_explicit_only("open_requested_file") else "open_file"
@@ -417,7 +473,7 @@ class Agent:
             return f"Opened {folder.title()}." if result == "Opened the requested item." else result
         # Exact user-authored search-and-open requests use actual tool results,
         # not a model-generated filename or a conversational promise to open.
-        command = re.fullmatch(r"find\s+(.+?)\s+in\s+(?:my\s+)?(downloads|documents|desktop)(?:\s+folder)?\s+and\s+open\s+it[.!]?", text.strip(), re.IGNORECASE)
+        command = re.fullmatch(r"find\s+(.+?)\s+in\s+(?:my\s+)?(downloads|documents|desktop|pictures)(?:\s+folder)?\s+and\s+open\s+it[.!]?", text.strip(), re.IGNORECASE)
         if command and {"find_files", "open_file"} <= {schema["function"]["name"] for schema in self.registry.get_tool_schemas()}:
             query, folder = command.groups()
             result = self.registry.execute("find_files", {"query": query, "folder": folder})
@@ -450,9 +506,14 @@ class Agent:
             return self.registry.execute("open_requested_file", {"path": direct_file.group(1)})
         start_app = re.fullmatch(r"(?:please +)?(?:open|launch|start)\s+(.+?)[.!]?", text.strip(), re.I)
         if start_app and self.registry.is_explicit_only("open_start_app"):
-            result = self.registry.execute("open_start_app", {"name": start_app.group(1)})
-            if not result.startswith("No Windows Start menu entry"):
-                return result
+            candidate = start_app.group(1).strip()
+            words = candidate.split()
+            if (1 <= len(words) <= 4
+                    and not any(ch in candidate for ch in ",;:/\\()\"'")
+                    and not re.search(r"\b(?:and|then|to|for|with|in|on|at|file|folder|website|url)\b", candidate, re.I)):
+                result = self.registry.execute("open_start_app", {"name": candidate})
+                if "No Windows Start menu entry" not in result:
+                    return result
         if self.route_intent and not protocol and not control:
             routed = self._run_task(text, cancelled, routing=True)
             if routed is not None:
@@ -469,6 +530,24 @@ class Agent:
         action_results = []
         results_started = False
         file_actions = {"create_folder", "create_text_file", "copy_file", "open_source_in_editor", "move_file", "delete_file", "delete_folder"}
+        def apply_taint_policy(read_tool: str) -> None:
+            nonlocal allowed, read_untrusted
+            if read_tool in ("find_files", "list_folder", "list_folder_details", "find_duplicate_files") and not read_untrusted and not _TAINT_CONTINUATION_RE.search(text):
+                # Search results may provide a path for a confirmed open, never authorize another action.
+                allowed = {"open_file"}
+                read_untrusted = True
+                return
+            read_untrusted = True
+            if _TAINT_CONTINUATION_RE.search(text):
+                next_allowed = set(_TAINTED_READ_TOOLS)
+                if self.registry.can_confirm:
+                    next_allowed |= _TAINTED_CONFIRM_TOOLS
+                else:
+                    next_allowed -= {"fetch_page"}
+                allowed = next_allowed if allowed is None else (allowed & next_allowed)
+            else:
+                allowed = set()
+
         def remember_sources(result: str) -> None:
             try:
                 prefix, payload, suffix = result.split("\n", 2)
@@ -487,8 +566,7 @@ class Agent:
                     return result
                 messages.append({"role": "tool", "tool_name": "web_search", "content": result})
                 remember_sources(result)
-                allowed = set()
-                read_untrusted = True
+                apply_taint_policy("web_search")
             for _ in range(self.max_iterations):
                 if cancelled():
                     return "Request cancelled."
@@ -547,7 +625,12 @@ class Agent:
                     if self.registry.is_explicit_only(name) or (allowed is not None and name not in allowed):
                         result = "Error: further tool calls are restricted after reading untrusted data."
                     else:
-                        result = self.registry.execute(name, args)
+                        force_confirm = (
+                            read_untrusted
+                            and name in _TAINTED_CONFIRM_TOOLS
+                            and not (name == "browse_page" and isinstance(args, dict) and args.get("action") == "read")
+                        )
+                        result = self.registry.execute(name, args, force_confirm=force_confirm)
                         if name in file_actions:
                             action_results.append(result)
                             if result.startswith("Error:"):
@@ -558,13 +641,13 @@ class Agent:
                             return result
                         if name == "web_search":
                             remember_sources(result)
-                        if name in {"read_text_file", "web_search", "fetch_page", "search_documents"}:
-                            allowed = set()
-                            read_untrusted = True
-                        elif name in ("find_files", "list_folder"):
-                            # Search results may provide a path for a confirmed open, never authorize another action.
-                            allowed = {"open_file"}
-                            read_untrusted = True
+                        if name in {
+                            "read_text_file", "read_pdf_text", "web_search", "fetch_page",
+                            "search_documents", "browse_page", "find_files",
+                            "search_text_in_files", "list_folder", "list_folder_details",
+                            "find_duplicate_files",
+                        }:
+                            apply_taint_policy(name)
                     results.append({"role": "tool", "tool_name": name, "content": result})
                 messages.extend(results)
         except Exception:

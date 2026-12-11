@@ -15,6 +15,7 @@ class Settings(BaseModel):
 
 class LLM(Settings):
     model: str
+    planner_model: str | None = None
     host: Literal["http://127.0.0.1:11434"]
     num_ctx: int = Field(ge=1024, le=8192)
     temperature: float = Field(ge=0, le=2)
@@ -73,7 +74,7 @@ class Paths(Settings):
     data: Path
     models: Path
     logs: Path
-    known_folders: list[Literal["Documents", "Downloads", "Desktop"]]
+    known_folders: list[Literal["Documents", "Downloads", "Desktop", "Pictures"]]
 
 
 class RAG(Settings):

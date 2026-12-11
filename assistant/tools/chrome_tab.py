@@ -10,6 +10,8 @@ import time
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, build_opener
 
+from assistant.security.policy import PolicyError
+from assistant.tools.pathutil import unique_path
 from assistant.tools.web import validate_url
 from assistant.tools.browser_relevance import relevant_url
 
@@ -127,8 +129,12 @@ class ChromeTab:
         if action == "read":
             return self.evaluate("document.body.innerText.slice(0,12000)")
         if action == "screenshot":
+            target_path = Path(target)
+            if not target_path.parent.is_dir():
+                raise PolicyError("Choose a screenshot filename inside an existing allowed folder.")
+            save_path = unique_path(target_path)
             data = self.command("Page.captureScreenshot", format="png")
-            with Path(target).open("xb") as stream:
+            with save_path.open("xb") as stream:
                 stream.write(base64.b64decode(data["data"], validate=True))
-            return f"Saved browser screenshot: {target}"
+            return f"Saved browser screenshot: {save_path}"
         return "Error: This Chrome controller does not support that control action."
