@@ -17,6 +17,12 @@ def _make_workspace(tmp_path):
     root = tmp_path / "desktop"
     root.mkdir()
     config = load_config()
+    # Pytest's sandbox temp directory can live under AppData; the isolated
+    # fixture root is trusted for these tests, unlike real user paths.
+    config.security.denied_path_components = [
+        item for item in config.security.denied_path_components
+        if item.casefold() not in {part.casefold() for part in tmp_path.parts}
+    ]
     policy = Policy(config, roots=[root])
     policy.folders["desktop"] = root
     audit_path = tmp_path / "audit.jsonl"
@@ -161,6 +167,10 @@ def test_c2_read_then_create_uses_confirm_gate_instead_of_total_lockout(tmp_path
     root = tmp_path / "desktop"
     root.mkdir()
     config = load_config()
+    config.security.denied_path_components = [
+        item for item in config.security.denied_path_components
+        if item.casefold() not in {part.casefold() for part in tmp_path.parts}
+    ]
     policy = Policy(config, roots=[root])
     policy.folders["desktop"] = root
     confirmed_calls = []
@@ -238,6 +248,10 @@ def test_c2_tainted_write_denied_when_confirmation_refused(tmp_path, monkeypatch
     root = tmp_path / "desktop"
     root.mkdir()
     config = load_config()
+    config.security.denied_path_components = [
+        item for item in config.security.denied_path_components
+        if item.casefold() not in {part.casefold() for part in tmp_path.parts}
+    ]
     policy = Policy(config, roots=[root])
     policy.folders["desktop"] = root
 
@@ -320,27 +334,28 @@ def test_c3_validate_plan_normalizes_duplicate_ids_and_clamps_max_chars(tmp_path
 
 
 def test_c3_planner_model_config_and_fallback(monkeypatch):
-    from ollama import ResponseError
+    from assistant.config import LLM_MODEL
     from assistant.core.llm import OllamaLLM
     from assistant.core.task_engine import plan_task
 
     config = load_config()
-    assert config.llm.planner_model == "qwen2.5:7b"
+    assert config.llm.model == LLM_MODEL
+    assert config.llm.planner_model == LLM_MODEL
 
     llm = OllamaLLM(config.llm)
     called_models = []
 
     def fake_chat(*, model, messages, tools, options, keep_alive, stream, **extra):
         called_models.append((model, messages[0]["content"]))
-        if model == "qwen2.5:7b":
-            raise ResponseError("model not found", status_code=404)
         return {"message": {"content": '{"delegate":true}'}}
 
     llm.client = SimpleNamespace(chat=fake_chat)
     registry = ToolRegistry()
     plan = plan_task("Fix the broken file and clean up my folder.", llm, registry, lambda: False, routing=True)
     assert plan.delegate is True
-    assert [m for m, _ in called_models] == ["qwen2.5:7b", "qwen2.5:3b"]
+    assert [m for m, _ in called_models] == [LLM_MODEL]
+    with pytest.raises(ValueError, match="Only"):
+        llm.chat([{"role": "user", "content": "hi"}], [], model="disallowed-model")
     system_prompt = called_models[0][1]
     assert '"clarification"' in system_prompt
     assert '"depends_on"' in system_prompt

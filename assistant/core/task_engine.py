@@ -241,12 +241,24 @@ def validate_plan(raw, registry, *, request: str = "", recovery: bool = False):
     return plan
 
 
+def requested_stdout(request: str) -> str | None:
+    """Parse an explicit output block; quotation marks make final punctuation literal."""
+    match = re.search(r"(?:^|\n|(?<=\. ))expected output:[ \t]*([^\r\n]*(?:\r?\n(?!\r?\n)[^\r\n]*)*)", request, re.I)
+    if not match:
+        return None
+    value = match[1].strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        return value[1:-1]
+    if "\n" not in value and value.endswith("."):
+        return value[:-1]
+    return value
+
+
 def plan_task(request, llm, registry, cancelled, *, routing=False, recovery=False, allowed_tools=None, destinations=()):
     """Repair malformed plans before any side effects occur."""
     execution = registry.execution.get()
     user_text = execution.request if isinstance(execution, RequestExecution) else request
-    match = re.search(r"(?:^|\n|(?<=\. ))expected output:[ \t]*([^\n]+)$", user_text, re.I)
-    expected_output = match[1] if match else None
+    expected_output = requested_stdout(user_text)
     schemas = registry.planning_schemas()
     if allowed_tools is not None:
         schemas = [tool for tool in schemas if tool["name"] in allowed_tools]
@@ -325,8 +337,6 @@ def plan_task(request, llm, registry, cancelled, *, routing=False, recovery=Fals
     options = {"response_schema": _response_schema(schemas)} if isinstance(llm, OllamaLLM) else {}
     if isinstance(llm, OllamaLLM) and destinations:
         options["response_schema"]["properties"]["actions"]["maxItems"] = len(destinations)
-    if isinstance(llm, OllamaLLM) and llm.settings.planner_model:
-        options["model"] = llm.settings.planner_model
     attempt_limit = 1 if recovery else 2
     reason = ""
     for attempt in range(attempt_limit):
@@ -483,10 +493,7 @@ def _make_synthesizer(llm):
             },
         ]
         try:
-            kwargs = {}
-            if isinstance(llm, OllamaLLM) and llm.settings.planner_model:
-                kwargs["model"] = llm.settings.planner_model
-            response = llm.chat(messages, [], **kwargs)
+            response = llm.chat(messages, [])
             content = (response.get("message") or {}).get("content")
             if isinstance(content, str) and content.strip():
                 return content.strip()[:16000]

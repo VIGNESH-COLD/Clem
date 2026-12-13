@@ -44,7 +44,7 @@ security:
   website_allowlist: []
   log_retention_days: 30
   denied_path_components: [Windows, Program Files, Program Files (x86), ProgramData, AppData, .ssh, .git, .venv, .aws, .codex, .agents, Browser, 'User Data', Profiles]
-  denied_file_patterns: ['.env*', '*.env', '*.key', '*.pem', '*.pfx', '*.p12', 'audit.jsonl', 'clem.log*', 'memory.sqlite3*']
+  denied_file_patterns: ['.env*', '*.env', '*.key', '*.pem', '*.pfx', '*.p12', 'audit.jsonl', 'clem.log*', 'memory.sqlite3*', 'reminders.sqlite3*']
 paths:
   data: data
   models: models

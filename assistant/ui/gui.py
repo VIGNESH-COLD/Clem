@@ -1,6 +1,7 @@
 """Single-request desktop chat UI. Tk widgets are touched only on the UI thread."""
 
 import json
+import logging
 import queue
 import threading
 import time
@@ -12,8 +13,19 @@ def continue_voice_session(active, continuous, outcome, cancelled):
     return active and continuous and not cancelled and outcome in {"done", "quiet"}
 
 
-def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey="esc", config=None):
+def show_startup_error(root, message):
+    from tkinter import messagebox
+    root.after(0, lambda: messagebox.showerror("Clem: local model unavailable", message, parent=root))
+
+
+def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey="esc", config=None, startup_error=None):
     root = tk.Tk()
+    logging.getLogger("clem").info("GUI Tk root created")
+    def report_callback_exception(exc_type, exc_value, exc_traceback):
+        logging.getLogger("clem").error("GUI callback failed", exc_info=(exc_type, exc_value, exc_traceback))
+        from tkinter import messagebox
+        messagebox.showerror("Clem error", f"{exc_type.__name__}: {exc_value}", parent=root)
+    root.report_callback_exception = report_callback_exception
     root.title(name)
     root.geometry("720x520")
     events = queue.Queue()
@@ -28,13 +40,19 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
     wake_cancel = threading.Event()
     wake_thread = None
     tray = None
+    companion = None
+    companion_state = None
     tray_ready = threading.Event()
     tray_closing = threading.Event()
     microphone = recognizer = None
+    next_reminder_check = 0.0
 
     history = tk.Text(root, height=8, wrap="word", state="disabled")
     history.pack(fill="both", expand=True, padx=12, pady=12)
     status = tk.StringVar(value="Ready")
+    if startup_error:
+        status.set(startup_error)
+        show_startup_error(root, startup_error)
     ttk.Label(root, textvariable=status, wraplength=680).pack(fill="x", padx=12)
     confirmation = ttk.Frame(root)
     confirmation.pack(fill="x", padx=12)
@@ -219,8 +237,34 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
         else:
             root.iconify()
 
+    def show_companion():
+        nonlocal companion, companion_state
+        if companion is None or not companion.winfo_exists():
+            from assistant.ui.companion import create_companion
+            companion, companion_state = create_companion(
+                root, name=name, open_chat=lambda: events.put(("show", None)),
+                start_voice=lambda: begin_request(), stop=cancel)
+        else:
+            companion.deiconify()
+            companion.lift()
+
     def poll():
-        nonlocal busy, pending, voice_session
+        nonlocal busy, pending, voice_session, next_reminder_check
+        if companion_state is not None:
+            companion_state.set("Working..." if busy else "Ready")
+        if agent.reminders is not None and time.monotonic() >= next_reminder_check:
+            next_reminder_check = time.monotonic() + 1.0
+            for _, message in agent.reminders.claim_due():
+                notice = f"Reminder: {message}"
+                append(name, notice)
+                root.bell()
+                if tray_ready.is_set():
+                    try:
+                        tray.notify(notice, name)
+                    except Exception:
+                        pass
+                if speech and not muted.get() and not busy:
+                    speech.speak(notice)
         while True:
             try:
                 kind, data = events.get_nowait()
@@ -306,6 +350,7 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
     ttk.Checkbutton(options, text="Wake word", variable=wake_enabled, state="normal" if config else "disabled").pack(side="left")
     ttk.Checkbutton(options, text="Mute microphone", variable=mic_muted, command=toggle_mic).pack(side="left", padx=8)
     ttk.Button(options, text="Run in background", command=hide).pack(side="left")
+    ttk.Button(options, text="Show companion", command=show_companion).pack(side="left", padx=8)
     entry.bind("<Return>", submit)
     root.bind("<Escape>", lambda _: cancel())
     root.protocol("WM_DELETE_WINDOW", close)
@@ -328,8 +373,10 @@ def run_gui(agent, *, name, confirmation_timeout, speech=None, emergency_hotkey=
     except Exception:
         status.set("Ready (use Stop or Escape in this window)")
     try:
+        logging.getLogger("clem").info("GUI widgets ready; entering mainloop (state=%s)", root.state())
         root.mainloop()
     finally:
+        logging.getLogger("clem").info("GUI mainloop exited")
         wake_cancel.set()
         if wake_thread is not None:
             wake_thread.join(timeout=2)

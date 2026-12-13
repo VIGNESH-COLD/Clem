@@ -1,6 +1,7 @@
 """Allowlisted Windows desktop applications; no arbitrary commands or arguments."""
 
 import os
+import logging
 import re
 import subprocess
 from pathlib import Path
@@ -12,6 +13,112 @@ from assistant.tools.registry import ToolErrorResult, ToolRegistry
 from assistant.tools.vscode_execution import electron_popen_kwargs
 
 _APP_PACKAGES = {"notepad": "Microsoft.WindowsNotepad", "calculator": "Microsoft.WindowsCalculator"}
+logger = logging.getLogger("clem")
+
+
+def desktop_process_context() -> dict:
+    """Report session and token integrity without changing the process token."""
+    context = {"pid": os.getpid(), "session_id": None, "integrity": "unavailable"}
+    try:
+        import win32api
+        import win32con
+        import win32security
+        import win32ts
+        context["session_id"] = win32ts.ProcessIdToSessionId(os.getpid())
+        token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        sid = win32security.GetTokenInformation(token, win32security.TokenIntegrityLevel)[0]
+        context["integrity"] = win32security.ConvertSidToStringSid(sid)
+    except Exception as error:
+        context["integrity_error"] = repr(error)
+    return context
+_CALC_OP_BUTTONS = {
+    "+": "plusButton",
+    "-": "minusButton",
+    "*": "multiplyButton",
+    "/": "divideButton",
+}
+_CALC_TOKEN_RE = re.compile(r"\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)%?|[+\-*/()])\s*")
+
+
+def _is_cloaked(hwnd: int) -> bool:
+    """Return True when DWM marks a top-level UWP window (e.g. phantom CoreWindow) as cloaked."""
+    try:
+        import ctypes
+        cloaked = ctypes.c_int()
+        result = ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+        return result == 0 and bool(cloaked.value)
+    except Exception:
+        return False
+
+
+def _calculator_button_sequence(expression: str) -> list[str]:
+    """Parse an arithmetic expression strictly into Windows Calculator UIA button AutomationIds."""
+    if not isinstance(expression, str) or not expression.strip() or len(expression) > 200:
+        raise PolicyError("Provide a short arithmetic expression.")
+    text = expression.strip()
+    text = text.replace("×", "*").replace("÷", "/").replace("−", "-").replace("–", "-").replace("＝", "=")
+    text = re.sub(r"\bmultiplied\s+by\b", " * ", text, flags=re.I)
+    text = re.sub(r"\bdivided\s+by\b", " / ", text, flags=re.I)
+    text = re.sub(r"\btimes\b", " * ", text, flags=re.I)
+    text = re.sub(r"\bover\b", " / ", text, flags=re.I)
+    text = re.sub(r"\bplus\b", " + ", text, flags=re.I)
+    text = re.sub(r"\bminus\b", " - ", text, flags=re.I)
+    text = re.sub(r"\s*\bpercent\b", "%", text, flags=re.I)
+    text = re.sub(r"(?<=\d)\s*[xX]\s*(?=[+-]?(?:\d|\.))", " * ", text)
+    text = re.sub(r"\s*=\s*$", "", text).strip()
+    if not text:
+        raise PolicyError("Provide an arithmetic expression to calculate.")
+    if "(" in text or ")" in text:
+        raise PolicyError("Parentheses are not supported in Standard Calculator mode.")
+
+    tokens: list[str] = []
+    pos = 0
+    while pos < len(text):
+        match = _CALC_TOKEN_RE.match(text, pos)
+        if not match or match.start() != pos:
+            raise PolicyError("Unsupported calculator expression. Use numbers and +, -, *, /, %.")
+        token = match.group(1)
+        # Re-split signed token as binary operator + operand when preceded by an operand.
+        if len(token) > 1 and token[0] in "+-" and tokens and tokens[-1] not in _CALC_OP_BUTTONS:
+            tokens.append(token[0])
+            token = token[1:]
+        tokens.append(token)
+        pos = match.end()
+
+    if not tokens or len(tokens) % 2 == 0:
+        raise PolicyError("Incomplete arithmetic expression.")
+
+    buttons = ["clearButton"]
+    for idx, token in enumerate(tokens):
+        if idx % 2 == 1:
+            if token not in _CALC_OP_BUTTONS:
+                raise PolicyError("Unsupported calculator expression. Use numbers and +, -, *, /, %.")
+            buttons.append(_CALC_OP_BUTTONS[token])
+            continue
+        if token in _CALC_OP_BUTTONS:
+            raise PolicyError("Unsupported calculator expression. Use numbers and +, -, *, /, %.")
+        negative = token.startswith("-")
+        body = token[1:] if token[0] in "+-" else token
+        percent = body.endswith("%")
+        if percent:
+            body = body[:-1]
+        if not body or body == "." or body.count(".") > 1:
+            raise PolicyError("Unsupported calculator expression. Use numbers and +, -, *, /, %.")
+        if body.startswith("."):
+            buttons.append("num0Button")
+        for ch in body:
+            if ch == ".":
+                buttons.append("decimalSeparatorButton")
+            elif ch.isdigit():
+                buttons.append(f"num{ch}Button")
+            else:
+                raise PolicyError("Unsupported calculator expression. Use numbers and +, -, *, /, %.")
+        if negative:
+            buttons.append("negateButton")
+        if percent:
+            buttons.append("percentButton")
+    buttons.append("equalButton")
+    return buttons
 
 
 def _normalize_exe_path(path: Path | str) -> str:
@@ -183,7 +290,7 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
                 handles = []
             for hwnd in handles:
                 try:
-                    if not win32gui.IsWindowVisible(hwnd):
+                    if not win32gui.IsWindowVisible(hwnd) or _is_cloaked(hwnd):
                         continue
                     _, pid = win32process.GetWindowThreadProcessId(hwnd)
                     matched_pid = _matched_window_pid(hwnd, pid, expected, package, package_root, win32gui, win32process)
@@ -197,6 +304,9 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
 
         for window in desktop.windows():
             try:
+                handle = getattr(window, "handle", None)
+                if handle is not None and _is_cloaked(handle):
+                    continue
                 pid = window.process_id()
                 if _matches_pid(pid, expected, package, package_root):
                     yield window
@@ -321,6 +431,9 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
                     return f"Switched to {name}."
                 return "Error: Could not focus the running application."
         value = policy.resolve_app(name)
+        logger.info("App launch name=%s resolved=%r command=%r context=%r", name, value,
+                    [value] if value.startswith("shell:AppsFolder\\") else [str(executable(name))],
+                    desktop_process_context())
         if value.startswith("shell:AppsFolder\\"):
             os.startfile(value)
             launched.setdefault(name, [])
@@ -360,6 +473,8 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             polls += 1
             exit_code = process.poll() if hasattr(process, "poll") else None
             if exit_code not in (None, 0):
+                logger.error("App launch exited name=%s status=0x%08X context=%r", name,
+                             exit_code & 0xffffffff, desktop_process_context(), stack_info=True)
                 return f"Error: {name} exited with status 0x{exit_code & 0xffffffff:08X}."
             if any(w.is_visible() for w in app_windows(name)):
                 return f"Opened {name.strip().casefold()}."
@@ -531,6 +646,59 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
             raise PolicyError("Could not verify the text insertion. Check Notepad.")
         return "Inserted the text in Notepad."
 
+    @registry.tool()
+    def calculate_in_calculator(expression: str) -> str:
+        """Open Windows Calculator if needed and compute an arithmetic expression using its UI buttons, returning the displayed result."""
+        from time import monotonic, sleep
+
+        policy.resolve_app("calculator")
+        button_ids = _calculator_button_sequence(expression)
+        windows = [window for window in app_windows("calculator") if window.is_visible()]
+        if not windows:
+            opened = open_app("calculator")
+            if opened.startswith("Error:"):
+                return opened
+            windows = [window for window in app_windows("calculator") if window.is_visible()]
+        if len(windows) != 1:
+            raise PolicyError("Open exactly one Calculator window and try again.")
+        window = windows[0]
+        if window.is_minimized():
+            window.restore()
+
+        controls: dict[str, object] = {}
+        deadline = monotonic() + 3.0
+        required_ids = set(button_ids) | {"CalculatorResults"}
+        while True:
+            if registry.cancellation.get()():
+                raise PolicyError("Request cancelled.")
+            controls = {}
+            for item in window.descendants():
+                aid = getattr(getattr(item, "element_info", None), "automation_id", "")
+                if aid:
+                    controls[aid] = item
+            if required_ids <= controls.keys() or monotonic() >= deadline:
+                break
+            sleep(0.1)
+
+        missing = sorted(required_ids - controls.keys())
+        if missing:
+            return "Error: Calculator controls were unavailable."
+
+        for button_id in button_ids:
+            if registry.cancellation.get()():
+                raise PolicyError("Request cancelled.")
+            controls[button_id].invoke()
+
+        sleep(0.05)
+        raw_display = controls["CalculatorResults"].window_text().strip()
+        answer = re.sub(r"^display\s+is\s+", "", raw_display, flags=re.I).strip()
+        if not answer:
+            return "Error: Calculator display could not be read."
+        lowered = answer.casefold()
+        if any(marker in lowered for marker in ("cannot divide", "invalid input", "overflow", "result is undefined")):
+            return f"Error: Calculator reported {answer}."
+        return f"Calculated {expression.strip()} in Calculator: {answer}"
+
     @registry.tool(risk="confirm", app_args=("name",), explicit_only=True)
     def focus_app(name: str) -> str:
         """Bring a single verified window of an allowlisted application to the foreground."""
@@ -620,7 +788,7 @@ def register_app_tools(registry: ToolRegistry, policy: Policy, vision_client=Non
         win32gui.EnumWindows(lambda hwnd, _: handles.append(hwnd) or True, None)
         for hwnd in handles:
             try:
-                if not win32gui.IsWindowVisible(hwnd):
+                if not win32gui.IsWindowVisible(hwnd) or _is_cloaked(hwnd):
                     continue
                 _, pid = win32process.GetWindowThreadProcessId(hwnd)
                 if pid in pids or _matched_window_pid(hwnd, pid, expected, package, package_root, win32gui, win32process) is not None:

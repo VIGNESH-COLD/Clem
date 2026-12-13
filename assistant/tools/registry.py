@@ -120,7 +120,7 @@ class ToolRegistry:
             "search_text_in_files", "find_duplicate_files", "read_text_file", "read_pdf_text",
             "open_app", "list_running_apps", "list_available_apps",
             "open_source_in_editor", "open_project_folder", "list_app_windows",
-            "inspect_app", "focus_app", "resize_app", "append_notepad", "capture_desktop_screenshot",
+            "inspect_app", "focus_app", "resize_app", "append_notepad", "calculate_in_calculator", "capture_desktop_screenshot",
             "environment_diagnostics", "terminal_action", "run_local_source",
             "run_java_project", "run_editor_source", "open_google_search",
             "browser_screenshot", "browse_page", "web_search", "fetch_page",
@@ -282,7 +282,12 @@ class ToolRegistry:
             return f"Error: {error}"
         except Exception as error:
             self.last_exception.set(error)
-            logger.error("Tool %s raised %s (call %s)", known_name, type(error).__name__, call_id)
+            if known_name in {"open_app", "calculate_in_calculator"}:
+                from assistant.tools.apps import desktop_process_context
+                logger.exception("Tool %s failed (call %s, context=%r)", known_name, call_id,
+                                 desktop_process_context())
+            else:
+                logger.error("Tool %s raised %s (call %s)", known_name, type(error).__name__, call_id)
             if isinstance(error, MissingParentError):
                 status = "failure:dependency"
                 return f"Error: Missing parent folder: {error}."

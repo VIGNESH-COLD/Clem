@@ -7,6 +7,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+LLM_MODEL = "qwen2.5:7b-instruct-q3_K_S"
 
 
 class Settings(BaseModel):
@@ -14,8 +15,8 @@ class Settings(BaseModel):
 
 
 class LLM(Settings):
-    model: str
-    planner_model: str | None = None
+    model: Literal["qwen2.5:7b-instruct-q3_K_S"] = LLM_MODEL
+    planner_model: Literal["qwen2.5:7b-instruct-q3_K_S"] = LLM_MODEL
     host: Literal["http://127.0.0.1:11434"]
     num_ctx: int = Field(ge=1024, le=8192)
     temperature: float = Field(ge=0, le=2)

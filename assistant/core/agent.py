@@ -12,6 +12,7 @@ from assistant.core.task_engine import last_execution, run_direct_action, run_ta
 from assistant.core.task_failure import SOURCE_EXECUTION_TOOLS, process_rows
 from assistant.core.prompts import SYSTEM_PROMPT
 from assistant.core.desktop_plan import make_plan, preview, execute_plan
+from assistant.core.reminders import handle_reminder
 from assistant.security.policy import PolicyError
 from assistant.tools.terminal_manager import terminal_request
 from assistant.tools.registry import RequestExecution, ToolRegistry
@@ -43,13 +44,14 @@ class ChatClient(Protocol):
 
 
 class Agent:
-    def __init__(self, llm: ChatClient, registry: ToolRegistry, max_iterations: int = 6, memory=None, *, route_intent=False):
+    def __init__(self, llm: ChatClient, registry: ToolRegistry, max_iterations: int = 6, memory=None, *, route_intent=False, reminders=None):
         if not 1 <= max_iterations <= 6:
             raise ValueError("Iterations must be between 1 and 6")
         self.llm = llm
         self.registry = registry
         self.max_iterations = max_iterations
         self.memory = memory
+        self.reminders = reminders
         self.pending_desktop_plan = None
         self.pending_visual_plan = False
         self.previous_task = None
@@ -130,6 +132,10 @@ class Agent:
     def _reply(self, text: str, on_text: Callable[[str], None] | None, cancelled: Callable[[], bool]) -> str:
         if cancelled():
             return "Request cancelled."
+        if self.reminders is not None:
+            reminder_result = handle_reminder(text, self.reminders)
+            if reminder_result is not None:
+                return reminder_result
         normalized = text.strip().casefold().rstrip(".!?")
         protocol = re.match(r"^(?:(?:visual )?desktop task|steps|task|desktop workflow|operate (?:my |the )?computer)\s*:", normalized)
         control = normalized in {"run desktop plan", "cancel desktop plan"}
@@ -443,6 +449,17 @@ class Agent:
                 return execute_plan(plan, self.registry, cancelled)
             except Exception:
                 return "I couldn't prepare the Notepad document."
+        calc = re.fullmatch(
+            r"(?:(?:please\s+)?open\s+(?:the\s+|windows\s+)?calculator[, ]+(?:and\s+)?(?:calculate|compute|evaluate|solve|find)\s+(.+?)"
+            r"|(?:please\s+)?(?:calculate|compute|evaluate|solve)\s+(.+?)\s+(?:in|on|with|using)\s+(?:the\s+|windows\s+)?calculator"
+            r"|(?:please\s+)?use\s+(?:the\s+|windows\s+)?calculator\s+to\s+(?:calculate|compute|evaluate|solve)\s+(.+?))[.?!]?",
+            text.strip(),
+            re.I,
+        )
+        if calc and self.registry.has_tool("calculate_in_calculator"):
+            expr = next(group for group in calc.groups() if group is not None).strip()
+            if expr and not re.search(r"\b(?:and|then)\b", expr, re.I):
+                return self.registry.execute("calculate_in_calculator", {"expression": expr})
         focus = re.fullmatch(r"(?:switch to|focus) (.+?)[.!?]?", text.strip(), re.I)
         if focus and self.registry.is_explicit_only("focus_app"):
             return self.registry.execute("focus_app", {"name": focus.group(1)})

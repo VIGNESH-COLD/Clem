@@ -1,6 +1,9 @@
 """Phase 5 typed or push-to-talk input with local voice output."""
 
 import argparse
+import sys
+from contextlib import contextmanager
+from time import perf_counter
 
 from assistant.config import load_config
 from assistant.logging_setup import configure_logging
@@ -8,6 +11,7 @@ from assistant.core.agent import Agent
 from assistant.core.llm import OllamaLLM
 from assistant.core.ollama_service import ensure_ollama
 from assistant.core.memory import Memory, register_memory_tools
+from assistant.core.reminders import Reminders
 from assistant.tools import examples
 from assistant.tools.browser_controller import register_browser_tools
 from assistant.tools.diagnostics import register_diagnostics, environment_report
@@ -21,6 +25,18 @@ from assistant.tools.registry import registry
 from assistant.security.policy import Policy
 from assistant.security.confirm import TextConfirmation
 from assistant.security.audit import AuditLog
+
+
+@contextmanager
+def startup_stage(logger, name):
+    start = perf_counter()
+    logger.info("Startup stage %s started", name)
+    try:
+        yield
+    except BaseException:
+        logger.exception("Startup stage %s failed after %.3fs", name, perf_counter() - start)
+        raise
+    logger.info("Startup stage %s completed in %.3fs", name, perf_counter() - start)
 
 
 def main() -> None:
@@ -37,41 +53,53 @@ def main() -> None:
         print(json.dumps(environment_report(Policy(config)), indent=2))
         return
     logger = configure_logging(config)
+    previous_hook = sys.excepthook
+    def log_unhandled(exc_type, exc_value, exc_traceback):
+        logger.critical("Unhandled Clem exception", exc_info=(exc_type, exc_value, exc_traceback))
+        previous_hook(exc_type, exc_value, exc_traceback)
+    sys.excepthook = log_unhandled
     logger.info("Clem started")
     print("Checking local Ollama server...", flush=True)
-    if ensure_ollama(config.llm.host, config.paths.logs / "ollama.log"):
+    with startup_stage(logger, "ollama"):
+        ollama_available = ensure_ollama(config.llm.host, config.paths.logs / "ollama.log")
+    if ollama_available:
         logger.info("Local Ollama server ready")
     else:
         logger.warning("Local Ollama startup unavailable")
         print("Ollama could not start. Check that it is installed and see data/logs/ollama.log. Direct commands remain available.", flush=True)
-    policy = Policy(config)
+    with startup_stage(logger, "security policy"):
+        policy = Policy(config)
     confirmation = TextConfirmation(config.security.confirmation_timeout_seconds)
     audit = AuditLog(config.paths.logs / "audit.jsonl")
     registry.configure_security(policy=policy, confirm=confirmation, audit=audit)
     llm = OllamaLLM(config.llm)
-    register_app_tools(registry, policy, llm.client, config.vision_model)
-    register_diagnostics(registry, policy)
-    register_file_tools(registry, policy, config.file_tools)
-    register_browser_tools(registry)
-    register_code_tools(registry)
-    register_terminal_tools(registry)
-    register_web_tools(registry)
-    register_desktop_tools(registry, llm.client, config.vision_model)
+    with startup_stage(logger, "tool registration"):
+        register_app_tools(registry, policy, llm.client, config.vision_model)
+        register_diagnostics(registry, policy)
+        register_file_tools(registry, policy, config.file_tools)
+        register_browser_tools(registry)
+        register_code_tools(registry)
+        register_terminal_tools(registry)
+        register_web_tools(registry)
+        register_desktop_tools(registry, llm.client, config.vision_model)
     memory = Memory(config.paths.data / "memory.sqlite3")
     register_memory_tools(registry, memory)
-    agent = Agent(llm, registry, config.llm.max_tool_iterations, memory=memory, route_intent=True)
+    reminders = Reminders(config.paths.data / "reminders.sqlite3")
+    agent = Agent(llm, registry, config.llm.max_tool_iterations, memory=memory, route_intent=True, reminders=reminders)
     speech = None
     if not args.text:
         try:
-            from assistant.audio.tts import SpeechQueue, SentenceBuffer, contains_tamil
-            speech = SpeechQueue(config.tts, config.paths.models)
+            with startup_stage(logger, "speech initialization"):
+                from assistant.audio.tts import SpeechQueue, SentenceBuffer, contains_tamil
+                speech = SpeechQueue(config.tts, config.paths.models)
         except Exception as error:
-            logger.error("Voice startup failed: %s", type(error).__name__)
+            logger.exception("Voice startup failed")
             print("Voice output unavailable; continuing in text mode.")
     if args.gui:
         try:
             from assistant.ui.gui import run_gui
-            run_gui(agent, name=config.assistant_name, confirmation_timeout=config.security.confirmation_timeout_seconds, speech=speech, emergency_hotkey=config.security.emergency_hotkey, config=config)
+            with startup_stage(logger, "GUI initialization and mainloop"):
+                run_gui(agent, name=config.assistant_name, confirmation_timeout=config.security.confirmation_timeout_seconds, speech=speech, emergency_hotkey=config.security.emergency_hotkey, config=config, startup_error=None if ollama_available else "Local Ollama is unavailable. Direct commands remain available; see data/logs/clem.log.")
         finally:
             if speech:
                 speech.close()

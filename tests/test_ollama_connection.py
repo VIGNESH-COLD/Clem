@@ -19,7 +19,7 @@ def test_connection_failure_never_delegates():
 def test_connection_retry_is_bounded(monkeypatch):
     model = OllamaLLM(load_config().llm)
     model.client = Mock()
-    model.client.list.return_value.models = [Mock(model="qwen2.5:3b")]
+    model.client.list.return_value.models = [Mock(model=model.settings.model)]
     operation = Mock(side_effect=ConnectionError("secret must not be logged"))
     start = Mock(return_value=True)
     monkeypatch.setattr("assistant.core.llm.ensure_ollama", start)
@@ -34,7 +34,7 @@ def test_connection_retry_is_bounded(monkeypatch):
 def test_stream_connects_before_returning(monkeypatch):
     model = OllamaLLM(load_config().llm)
     model.client = Mock()
-    model.client.list.return_value.models = [Mock(model="qwen2.5:3b")]
+    model.client.list.return_value.models = [Mock(model=model.settings.model)]
     monkeypatch.setattr("assistant.core.llm.ensure_ollama", lambda *_: True)
 
     def failed_stream():

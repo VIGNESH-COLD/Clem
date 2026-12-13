@@ -9,10 +9,8 @@ from time import perf_counter
 from ollama import Client
 import httpx
 from ollama import ResponseError
-from assistant.config import PROJECT_ROOT
+from assistant.config import LLM, LLM_MODEL, PROJECT_ROOT
 from assistant.core.ollama_service import ensure_ollama
-
-from assistant.config import LLM
 
 logger = logging.getLogger("clem")
 
@@ -71,7 +69,7 @@ class OllamaLLM:
                     try:
                         models = self.client.list().models
                         names = {model.model for model in models}
-                        wanted = self.settings.model
+                        wanted = LLM_MODEL
                         if wanted not in names and wanted + ":latest" not in names:
                             raise ResponseError("Configured model is not installed", status_code=404)
                     except Exception as check_error:
@@ -85,27 +83,17 @@ class OllamaLLM:
 
     def chat(self, messages: list[dict], tools: list[dict], *, stream: bool = False,
              response_schema=None, model: str | None = None) -> Any:
-        selected_model = model or self.settings.model
+        if model is not None and model != LLM_MODEL:
+            raise ValueError(f"Only {LLM_MODEL} is permitted.")
+        selected_model = LLM_MODEL
         extra = {"format": response_schema} if response_schema else {}
         options = {"num_ctx": self.settings.num_ctx,
                    "temperature": 0 if response_schema else self.settings.temperature}
-        try:
-            response = self._request(
-                self.client.chat,
-                model=selected_model, messages=messages, tools=tools,
-                options=options, keep_alive=self.settings.keep_alive, stream=stream, **extra,
-            )
-        except ResponseError as error:
-            if selected_model == self.settings.model or getattr(error, "status_code", None) != 404:
-                raise
-            logger.warning("Configured planner model %s unavailable; falling back to %s",
-                           selected_model, self.settings.model)
-            selected_model = self.settings.model
-            response = self._request(
-                self.client.chat,
-                model=selected_model, messages=messages, tools=tools,
-                options=options, keep_alive=self.settings.keep_alive, stream=stream, **extra,
-            )
+        response = self._request(
+            self.client.chat,
+            model=selected_model, messages=messages, tools=tools,
+            options=options, keep_alive=self.settings.keep_alive, stream=stream, **extra,
+        )
         if stream:
             return self._stream_with_metrics(response)
         self._log_metrics(response, selected_model)
@@ -114,8 +102,8 @@ class OllamaLLM:
     def warm(self) -> None:
         """Load the configured local model before the voice session is ready."""
         start = perf_counter()
-        self._request(self.client.generate, model=self.settings.model, prompt="", keep_alive=self.settings.keep_alive, options={"num_ctx": self.settings.num_ctx})
-        logger.info("LLM warm-up completed in %.3fs (model=%s)", perf_counter() - start, self.settings.model)
+        self._request(self.client.generate, model=LLM_MODEL, prompt="", keep_alive=self.settings.keep_alive, options={"num_ctx": self.settings.num_ctx})
+        logger.info("LLM warm-up completed in %.3fs (model=%s)", perf_counter() - start, LLM_MODEL)
 
     def _stream_with_metrics(self, response):
         try:
@@ -130,4 +118,4 @@ class OllamaLLM:
     def _log_metrics(self, response: Any, model: str | None = None) -> None:
         metrics = [response.get(key) for key in ("load_duration", "prompt_eval_duration", "eval_duration")]
         if all(isinstance(value, (int, float)) for value in metrics):
-            logger.info("LLM model=%s load=%.3fs prompt=%.3fs generation=%.3fs", model or self.settings.model, *(value / 1e9 for value in metrics))
+            logger.info("LLM model=%s load=%.3fs prompt=%.3fs generation=%.3fs", model or LLM_MODEL, *(value / 1e9 for value in metrics))

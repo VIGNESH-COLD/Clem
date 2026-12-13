@@ -177,10 +177,14 @@ def test_list_windows_and_notepad_input_use_win32_when_uia_enumeration_is_empty(
 
     assert agent.reply("Type Hello from Clem live test in Notepad") == "Inserted the text in Notepad."
     assert value == ["Hello from Clem live test"]
+    value[0] = ""
+    editor.iface_value.SetValue = lambda _: None
+    assert "Could not verify the text insertion" in agent.reply("Type Unverified in Notepad")
 
 
-def test_open_app_verifies_launch_and_reports_crash_or_missing_window(tmp_path, monkeypatch):
+def test_open_app_verifies_launch_and_reports_crash_or_missing_window(tmp_path, monkeypatch, caplog):
     import win32gui
+    import logging
     from assistant.tools import apps
 
     binary = tmp_path / "Code.exe"
@@ -201,9 +205,18 @@ def test_open_app_verifies_launch_and_reports_crash_or_missing_window(tmp_path, 
             return 0x80000003
 
     monkeypatch.setattr(apps.subprocess, "Popen", lambda *args, **kwargs: CrashedProcess())
-    result = registry.execute("open_app", {"name": "vs code"})
+    logger = logging.getLogger("clem")
+    logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.INFO, logger="clem"):
+            result = registry.execute("open_app", {"name": "vs code"})
+    finally:
+        logger.removeHandler(caplog.handler)
     assert result.startswith("Error:")
     assert "0x80000003" in result
+    assert repr(str(binary)) in caplog.text
+    assert "session_id" in caplog.text and "integrity" in caplog.text
+    assert "App launch exited" in caplog.text
 
 
 def test_open_app_reports_silent_exit_without_window_or_process(tmp_path, monkeypatch):

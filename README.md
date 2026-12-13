@@ -24,6 +24,15 @@ Type these requests in the GUI or say them after selecting **Start voice**.
 | Search and interact with web pages | `Search Google for Java tutorials`, `Browser search Spring Boot tutorials`, `Browser read`, `Browser fill Search with Java` |
 | Run diagnostics and install Python packages | `Open CMD and show the Python version`, `Check environment`, `Install Flask using pip` |
 | Save and recall facts | `Remember that my gym is at 6 pm`, `Recall`, `Forget my gym is at 6 pm` |
+| Schedule local reminders | `Remind me to study Java in 10 minutes`, `Remind me to drink water at 18:30`, `List reminders`, `Cancel reminder 1` |
+
+Reminders are stored locally and delivered in the running GUI through the chat, a bell, and a Windows tray notification when available. The GUI must be running when a reminder is due; overdue reminders are delivered when it next starts. Times use the computer's local clock in 24-hour format.
+
+In the GUI, select **Show companion** for a movable small desktop control with Chat, Talk and Stop buttons. Close its window to hide it without quitting Clem. It stays above ordinary windows while visible.
+
+## Roamies-inspired development stages
+
+Roamies is a separate AGPL-3.0 Rust/Tauri and Node application. Clem uses its feature design as a reference without importing its source. Existing Clem capabilities include voice, memory, desktop inspection, app control and tray/background mode. Local persistent reminders and an optional compact companion are the first stages. Later stages are contextual screen guidance, richer interaction and scheduled tasks. Accurate screenshot pointing requires a vision and grounding model; Clem's configured `qwen2.5:7b-instruct-q3_K_S` remains the sole LLM and does not supply Roamies' vision requirement. These later stages are not yet implemented.
 
 New files and folders default to the Desktop. File operations are limited to configured locations, and creation and copying protect existing files from overwrites. Program execution, package installation, and destructive changes require approval. In the GUI, use **Approve** or **Deny** when prompted. **Stop** or **Esc** cancels the active request.
 
@@ -75,7 +84,7 @@ ollama list
 .\.venv\Scripts\python.exe main.py --text
 ```
 
-The Ollama list must include the configured LLM (currently `qwen2.5:3b`) and `nomic-embed-text`. To check GPU use, load the local model with `ollama run qwen2.5:3b`, send a short prompt, then run in a second terminal:
+The Ollama list must include the configured LLM (`qwen2.5:7b-instruct-q3_K_S`) and `nomic-embed-text`. To check GPU use, load the local model with `ollama run qwen2.5:7b-instruct-q3_K_S`, send a short prompt, then run in a second terminal:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\check_gpu.py
@@ -170,7 +179,7 @@ The installed cached `base` Whisper model runs on CPU with int8 and four threads
 
 Initial smoke measurements: synthetic Piper speech `Open Notepad` was correctly transcribed in 1.252 seconds (excluding model loading and microphone capture). Live utterance latency is logged as `End of speech to transcript ready` and `End of speech to first audio submission`; verify those values using a real spoken command before completing Phase 5 acceptance.
 
-The voice mode now warms Qwen 2.5 3B before the ready message and keeps it loaded for 30 minutes. Change `llm.model` back to `qwen2.5:7b` if accuracy degrades. The log separates Ollama model load, prompt processing and generation latency, so cold and warm requests can be compared.
+The voice mode warms the configured `qwen2.5:7b-instruct-q3_K_S` model before the ready message and keeps it loaded for 30 minutes. The log separates Ollama model load, prompt processing and generation latency, so cold and warm requests can be compared.
 
 Speech recognition now prefers multilingual Whisper `small` for improved accuracy. Prepare its model files once in PowerShell (an internet connection is needed only for the download):
 
